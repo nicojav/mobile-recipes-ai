@@ -142,7 +142,7 @@ const styles = StyleSheet.create({
   dark: { color: '#24251F' },
   hole: { borderWidth: 2, borderStyle: 'dashed', borderColor: '#B7791F', elevation: 0, zIndex: 2 },
   holeText: { color: '#8A5A06' },
-  tabs: { flexDirection: 'row', gap: 6, paddingHorizontal: 10, marginBottom: 72 },
+  tabs: { flexDirection: 'row', gap: 6, paddingHorizontal: 10, marginBottom: 96 },
   tab: { flex: 1, height: 92, padding: 6, backgroundColor: '#FFF3B0', justifyContent: 'space-between' },
   tabOn: { backgroundColor: '#FFD84D', elevation: 6 },
   tabTitle: { fontFamily: FontFamily.bodySemiBold, fontSize: 11, lineHeight: 13, color: '#24251F' },
