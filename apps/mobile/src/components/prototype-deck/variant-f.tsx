@@ -1,6 +1,6 @@
-// PROTOTYPE F2c — parallax was picked. Same motion at three card sizes, to use
-// more of the black around the card.
-import { useState } from 'react';
+// PROTOTYPE F2c-header — the card picked in #25: sideways, parallax, counter
+// in its own band above.
+import { useRef, useState, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Extrapolation,
@@ -17,7 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
-import { BAR_SPACE, DISHES, type ProtoDish } from './data';
+import { DISHES, type ProtoDish } from './data';
 
 const tick = () => Haptics.selectionAsync();
 
@@ -49,27 +49,29 @@ function Info({ dish, bottom }: { dish: ProtoDish; bottom: number }) {
   );
 }
 
-type Size = 'current' | 'tall' | 'header';
+export interface CarouselControls {
+  index: number; // DISHES.length means the end slide
+  goTo: (index: number) => void;
+}
 
-function Carousel({ size }: { size: Size }) {
+// The picked card (F2c-header). Each #26 variant only adds its own way of
+// moving on top, through `header`.
+export function Carousel({ header }: { header: (controls: CarouselControls) => ReactNode }) {
   const [{ width, height }, onLayout] = useSize();
   const insets = useSafeAreaInsets();
-  // side = margin around the centred card; the next card peeks by side - gap.
-  const { side, gap, top, bottom, text, radius } = {
-    current: { side: 24, gap: 10, top: 56, bottom: BAR_SPACE - 20, text: 18, radius: 24 },
-    // Back button sits on the photo; the card reaches behind the prototype bar.
-    tall: { side: 16, gap: 6, top: 4, bottom: insets.bottom, text: 68, radius: 28 },
-    // Keeps the header band (back + counter); only the bottom grows.
-    header: { side: 24, gap: 10, top: 56, bottom: insets.bottom, text: 68, radius: 24 },
-  }[size];
+  const side = 24;
+  const gap = 10;
+  const top = 56;
   const cardWidth = width - side * 2;
+  const cardHeight = height - top - insets.bottom;
+  const scroll = useRef<Animated.ScrollView>(null);
   const [index, setIndex] = useState(0);
   const position = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler((e) => {
     position.value = e.contentOffset.x / (cardWidth + gap);
   });
   const settle = (i: number) => {
-    setIndex(Math.max(0, Math.min(DISHES.length - 1, i)));
+    setIndex(Math.max(0, Math.min(DISHES.length, i)));
     tick();
   };
   useAnimatedReaction(
@@ -78,13 +80,13 @@ function Carousel({ size }: { size: Size }) {
       if (prev !== null && next !== prev) runOnJS(settle)(next);
     },
   );
+  // Jumps don't animate: flying past three cards reads as noise.
+  const goTo = (i: number) => scroll.current?.scrollTo({ x: i * (cardWidth + gap), animated: false });
   return (
-    <View style={[styles.fill, { paddingTop: top, }]} onLayout={onLayout}>
-      {size === 'header' && (
-        <Text style={styles.counter}>{index + 1} of {DISHES.length}</Text>
-      )}
+    <View style={[styles.fill, { paddingTop: top }]} onLayout={onLayout}>
       {width > 0 && (
         <Animated.ScrollView
+          ref={scroll}
           horizontal
           snapToInterval={cardWidth + gap}
           disableIntervalMomentum
@@ -95,10 +97,19 @@ function Carousel({ size }: { size: Size }) {
           contentContainerStyle={{ paddingHorizontal: side, gap }}
         >
           {DISHES.map((d, i) => (
-            <Slide key={d.id} dish={d} index={i} position={position} width={cardWidth} height={height - top - bottom} radius={radius} text={text} />
+            <Slide key={d.id} dish={d} index={i} position={position} width={cardWidth} height={cardHeight} radius={24} text={68} />
           ))}
+          {/* Stand-in for the country roulette, restyled in #29. */}
+          <View style={[styles.card, styles.end, { width: cardWidth, height: cardHeight, borderRadius: 24 }]}>
+            <Text style={styles.title}>That's all five</Text>
+            <Text style={styles.meta}>The roulette would go here.</Text>
+            <Pressable accessibilityRole="button" style={[styles.cook, styles.endButton]} onPress={() => goTo(0)}>
+              <Text style={styles.cookText}>Start over</Text>
+            </Pressable>
+          </View>
         </Animated.ScrollView>
       )}
+      {header({ index, goTo })}
     </View>
   );
 }
@@ -126,10 +137,6 @@ function Slide({ dish, index, position, width, height, radius, text }: { dish: P
   );
 }
 
-export const Current = () => <Carousel size="current" />;
-export const Tall = () => <Carousel size="tall" />;
-export const Header = () => <Carousel size="header" />;
-
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: '#000' },
   photo: { position: 'absolute', width: '100%', height: '100%' },
@@ -144,7 +151,8 @@ const styles = StyleSheet.create({
   missingText: { color: '#FFB454' },
   cook: { height: 52, marginTop: 6, borderRadius: 26, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   cookText: { fontFamily: FontFamily.bodyBold, fontSize: 16, color: '#111' },
-  counter: { position: 'absolute', top: 18, alignSelf: 'center', fontFamily: FontFamily.bodyBold, fontSize: 14, color: '#fff' },
+  end: { alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24 },
+  endButton: { alignSelf: 'stretch' },
   topShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 130 },
   card: { overflow: 'hidden', backgroundColor: '#222' },
 });

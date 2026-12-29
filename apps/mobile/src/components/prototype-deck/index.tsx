@@ -1,6 +1,7 @@
-// PROTOTYPE (wayfinder ticket #25): F2c parallax picked, comparing card sizes on the existing /deck
-// route, switchable via ?variant=F2c..F2c-header from the floating bottom bar. Throwaway.
-// The question: what should the card look and feel like?
+// PROTOTYPE (wayfinder ticket #26): four ways of moving through a batch on top
+// of the F2c-header card, on the existing /deck route, switchable via
+// ?variant=M0..M3 from the floating bottom bar. Throwaway.
+// The question: how does the user move through and compare the five dishes?
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,12 +9,13 @@ import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
 import { BackButton } from '@/components/back-button';
-import { Current, Tall, Header } from './variant-f';
+import { SwipeOnly, List, Scrub, ZoomOut } from './variant-m';
 
 const VARIANTS = [
-  { key: 'F2c', name: 'As it was', View: Current },
-  { key: 'F2c-tall', name: 'Taller', View: Tall },
-  { key: 'F2c-header', name: 'With counter', View: Header },
+  { key: 'M0', name: 'Swipe only', View: SwipeOnly },
+  { key: 'M1', name: 'List', View: List },
+  { key: 'M2', name: 'Scrub', View: Scrub },
+  { key: 'M3', name: 'Zoom out', View: ZoomOut },
 ] as const;
 
 export default function PrototypeDeck() {
@@ -30,7 +32,7 @@ export default function PrototypeDeck() {
   return (
     <View style={styles.fill}>
       <View style={[styles.fill, { paddingTop: insets.top }]}>
-        <current.View />
+        <current.View key={current.key} />
       </View>
       <View style={[styles.back, { top: insets.top + 8 }]}>
         <BackButton accessibilityLabel="Back" />
