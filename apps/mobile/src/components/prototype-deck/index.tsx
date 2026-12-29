@@ -1,5 +1,5 @@
-// PROTOTYPE (wayfinder ticket #25): round 2, four card directions on the existing /deck
-// route, switchable via ?variant=F..I from the floating bottom bar. Throwaway.
+// PROTOTYPE (wayfinder ticket #25): F picked, three ways to move on the existing /deck
+// route, switchable via ?variant=F1..F3 from the floating bottom bar. Throwaway.
 // The question: what should the card look and feel like?
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -8,16 +8,12 @@ import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
 import { BackButton } from '@/components/back-button';
-import { VariantF } from './variant-f';
-import { VariantG } from './variant-g';
-import { VariantH } from './variant-h';
-import { VariantI } from './variant-i';
+import { Stories, Peek, Filmstrip } from './variant-f';
 
 const VARIANTS = [
-  { key: 'F', name: 'Just food', View: VariantF },
-  { key: 'G', name: 'The friend', View: VariantG },
-  { key: 'H', name: 'This or that', View: VariantH },
-  { key: 'I', name: 'Start with…', View: VariantI },
+  { key: 'F1', name: 'Stories', View: Stories },
+  { key: 'F2', name: 'Peek', View: Peek },
+  { key: 'F3', name: 'Filmstrip', View: Filmstrip },
 ] as const;
 
 export default function PrototypeDeck() {
