@@ -1,5 +1,5 @@
-// PROTOTYPE (wayfinder ticket #25): F2 picked, comparing transitions on the existing /deck
-// route, switchable via ?variant=F2..F2c from the floating bottom bar. Throwaway.
+// PROTOTYPE (wayfinder ticket #25): F2c parallax picked, comparing card sizes on the existing /deck
+// route, switchable via ?variant=F2c..F2c-full from the floating bottom bar. Throwaway.
 // The question: what should the card look and feel like?
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -8,13 +8,12 @@ import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
 import { BackButton } from '@/components/back-button';
-import { Flat, Zoom, Stack, Parallax } from './variant-f';
+import { Current, Tall, Full } from './variant-f';
 
 const VARIANTS = [
-  { key: 'F2', name: 'As it was', View: Flat },
-  { key: 'F2a', name: 'Zoom', View: Zoom },
-  { key: 'F2b', name: 'Stack', View: Stack },
-  { key: 'F2c', name: 'Parallax', View: Parallax },
+  { key: 'F2c', name: 'As it was', View: Current },
+  { key: 'F2c-tall', name: 'Taller', View: Tall },
+  { key: 'F2c-full', name: 'Full', View: Full },
 ] as const;
 
 export default function PrototypeDeck() {

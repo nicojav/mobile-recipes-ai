@@ -1,8 +1,7 @@
-// PROTOTYPE F2 — peeking cards was picked but the transition felt off. The
-// original plus three transitions; the new ones move one dish per swipe.
+// PROTOTYPE F2c — parallax was picked. Same motion at three card sizes, to use
+// more of the black around the card.
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -11,32 +10,20 @@ import Animated, {
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
 import { BAR_SPACE, DISHES, type ProtoDish } from './data';
 
-const LAST = DISHES.length - 1;
-const GAP = 10;
 const tick = () => Haptics.selectionAsync();
 
 function useSize() {
   const [size, setSize] = useState({ width: 0, height: 0 });
   return [size, (e: { nativeEvent: { layout: { width: number; height: number } } }) => setSize(e.nativeEvent.layout)] as const;
-}
-
-// Click once each time a different dish becomes the closest one.
-function useTick(position: SharedValue<number>) {
-  useAnimatedReaction(
-    () => Math.round(position.value),
-    (next, prev) => {
-      if (prev !== null && next !== prev) runOnJS(tick)();
-    },
-  );
 }
 
 function Info({ dish, bottom }: { dish: ProtoDish; bottom: number }) {
@@ -62,58 +49,45 @@ function Info({ dish, bottom }: { dish: ProtoDish; bottom: number }) {
   );
 }
 
-// F2 as first shown: the photo becomes a tall card and the neighbours peek in from the sides.
-export function Flat() {
-  const [{ width, height }, onLayout] = useSize();
-  const cardWidth = width - 48;
-  return (
-    <View style={[styles.fill, styles.peek]} onLayout={onLayout}>
-      {width > 0 && (
-        <ScrollView
-          horizontal
-          snapToInterval={cardWidth + 10}
-          decelerationRate="fast"
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 24, gap: 10 }}
-          onMomentumScrollEnd={() => Haptics.selectionAsync()}
-        >
-          {DISHES.map((d) => (
-            <View key={d.id} style={[styles.card, { width: cardWidth, height: height - 56 - BAR_SPACE + 20 }]}>
-              <Image source={d.photo} style={styles.photo} resizeMode="cover" />
-              <Info dish={d} bottom={18} />
-            </View>
-          ))}
-        </ScrollView>
-      )}
-    </View>
-  );
-}
+type Size = 'current' | 'tall' | 'full';
 
-type Motion = 'zoom' | 'parallax';
-
-function Carousel({ motion }: { motion: Motion }) {
+function Carousel({ size }: { size: Size }) {
   const [{ width, height }, onLayout] = useSize();
-  const cardWidth = width - 48;
+  const insets = useSafeAreaInsets();
+  // side = margin around the centred card; the next card peeks by side - gap.
+  const { side, gap, top, bottom, text, radius } = {
+    current: { side: 24, gap: 10, top: 56, bottom: BAR_SPACE - 20, text: 18, radius: 24 },
+    // Back button sits on the photo; the card reaches behind the prototype bar.
+    tall: { side: 16, gap: 6, top: 4, bottom: insets.bottom, text: 68, radius: 28 },
+    // Under the status bar too, edge to edge top and bottom.
+    full: { side: 10, gap: 4, top: 0, bottom: 0, text: insets.bottom + 68, radius: 28 },
+  }[size];
+  const cardWidth = width - side * 2;
   const position = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler((e) => {
-    position.value = e.contentOffset.x / (cardWidth + GAP);
+    position.value = e.contentOffset.x / (cardWidth + gap);
   });
-  useTick(position);
+  useAnimatedReaction(
+    () => Math.round(position.value),
+    (next, prev) => {
+      if (prev !== null && next !== prev) runOnJS(tick)();
+    },
+  );
   return (
-    <View style={[styles.fill, styles.peek]} onLayout={onLayout}>
+    <View style={[styles.fill, { paddingTop: top, marginTop: size === 'full' ? -insets.top : 0 }]} onLayout={onLayout}>
       {width > 0 && (
         <Animated.ScrollView
           horizontal
-          snapToInterval={cardWidth + GAP}
+          snapToInterval={cardWidth + gap}
           disableIntervalMomentum
           decelerationRate="fast"
           scrollEventThrottle={16}
           onScroll={onScroll}
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ paddingHorizontal: 24, gap: GAP }}
+          contentContainerStyle={{ paddingHorizontal: side, gap }}
         >
           {DISHES.map((d, i) => (
-            <Slide key={d.id} dish={d} index={i} position={position} motion={motion} width={cardWidth} height={height - 56 - BAR_SPACE + 20} />
+            <Slide key={d.id} dish={d} index={i} position={position} width={cardWidth} height={height - top - bottom} radius={radius} text={text} />
           ))}
         </Animated.ScrollView>
       )}
@@ -121,100 +95,32 @@ function Carousel({ motion }: { motion: Motion }) {
   );
 }
 
-function Slide({ dish, index, position, motion, width, height }: { dish: ProtoDish; index: number; position: SharedValue<number>; motion: Motion; width: number; height: number }) {
-  const card = useAnimatedStyle(() => {
-    if (motion !== 'zoom') return {};
-    const away = Math.abs(index - position.value);
-    return {
-      opacity: interpolate(away, [0, 1], [1, 0.45], Extrapolation.CLAMP),
-      // Neighbours shrink, then slide back in so they still peek.
-      transform: [
-        { translateX: -Math.max(-1, Math.min(1, index - position.value)) * width * 0.06 },
-        { scale: interpolate(away, [0, 1], [1, 0.9], Extrapolation.CLAMP) },
-      ],
-    };
-  });
-  // Parallax: the photo drifts slower than its frame and the text trails it.
+// Parallax: the photo drifts slower than its frame and the text trails it.
+function Slide({ dish, index, position, width, height, radius, text }: { dish: ProtoDish; index: number; position: SharedValue<number>; width: number; height: number; radius: number; text: number }) {
   const photo = useAnimatedStyle(() => ({
-    transform: [{ translateX: motion === 'parallax' ? (position.value - index) * width * 0.55 : 0 }],
+    transform: [{ translateX: (position.value - index) * width * 0.55 }],
   }));
-  const text = useAnimatedStyle(() => {
-    if (motion !== 'parallax') return {};
-    return {
-      opacity: interpolate(Math.abs(index - position.value), [0, 0.6], [1, 0], Extrapolation.CLAMP),
-      transform: [{ translateX: (index - position.value) * 90 }],
-    };
-  });
+  const trail = useAnimatedStyle(() => ({
+    opacity: interpolate(Math.abs(index - position.value), [0, 0.6], [1, 0], Extrapolation.CLAMP),
+    transform: [{ translateX: (index - position.value) * 90 }],
+  }));
   return (
-    <Animated.View style={[styles.card, { width, height }, card]}>
+    <View style={[styles.card, { width, height, borderRadius: radius }]}>
       <Animated.View style={[StyleSheet.absoluteFill, photo]}>
         <Image source={dish.photo} style={styles.photo} resizeMode="cover" />
       </Animated.View>
-      <Animated.View style={[StyleSheet.absoluteFill, text]}>
-        <Info dish={dish} bottom={18} />
+      {/* Keeps the back button and status bar readable over bright photos. */}
+      <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.45)', 'transparent']} style={styles.topShade} />
+      <Animated.View style={[StyleSheet.absoluteFill, trail]}>
+        <Info dish={dish} bottom={text} />
       </Animated.View>
-    </Animated.View>
+    </View>
   );
 }
 
-export const Zoom = () => <Carousel motion="zoom" />;
-export const Parallax = () => <Carousel motion="parallax" />;
-
-// A pile of cards: swipe left and the top one flies off; swipe right and the
-// previous one comes back onto the pile.
-export function Stack() {
-  const [{ width, height }, onLayout] = useSize();
-  const position = useSharedValue(0);
-  const start = useSharedValue(0);
-  useTick(position);
-  const pan = Gesture.Pan()
-    .activeOffsetX([-10, 10])
-    .onStart(() => {
-      start.set(Math.round(position.get()));
-    })
-    .onUpdate((e) => {
-      const to = start.get() - e.translationX / width;
-      // Resist past either end.
-      position.set(to < 0 ? to * 0.2 : to > LAST ? LAST + (to - LAST) * 0.2 : to);
-    })
-    .onEnd((e) => {
-      const flung = e.translationX + e.velocityX * 0.2;
-      const step = flung < -width * 0.3 ? 1 : flung > width * 0.3 ? -1 : 0;
-      const to = Math.max(0, Math.min(LAST, start.get() + step));
-      position.set(withSpring(to, { damping: 20, stiffness: 160, velocity: -e.velocityX / width }));
-    });
-  return (
-    <GestureDetector gesture={pan}>
-      <View style={[styles.fill, styles.peek]} onLayout={onLayout}>
-        {width > 0 &&
-          DISHES.map((d, i) => (
-            <Leaf key={d.id} dish={d} index={i} position={position} width={width} height={height - 56 - BAR_SPACE + 20} />
-          ))}
-      </View>
-    </GestureDetector>
-  );
-}
-
-function Leaf({ dish, index, position, width, height }: { dish: ProtoDish; index: number; position: SharedValue<number>; width: number; height: number }) {
-  const style = useAnimatedStyle(() => {
-    const d = index - position.value;
-    const behind = Math.max(0, Math.min(d, 2));
-    return {
-      opacity: d > 2.5 ? 0 : 1,
-      transform: [
-        { translateX: d < 0 ? d * width * 1.1 : behind * 28 },
-        { rotate: `${Math.min(0, d) * 9}deg` },
-        { scale: 1 - behind * 0.06 },
-      ],
-    };
-  });
-  return (
-    <Animated.View style={[styles.card, styles.leaf, { width: width - 48, height, zIndex: DISHES.length - index }, style]}>
-      <Image source={dish.photo} style={styles.photo} resizeMode="cover" />
-      <Info dish={dish} bottom={18} />
-    </Animated.View>
-  );
-}
+export const Current = () => <Carousel size="current" />;
+export const Tall = () => <Carousel size="tall" />;
+export const Full = () => <Carousel size="full" />;
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: '#000' },
@@ -230,7 +136,6 @@ const styles = StyleSheet.create({
   missingText: { color: '#FFB454' },
   cook: { height: 52, marginTop: 6, borderRadius: 26, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   cookText: { fontFamily: FontFamily.bodyBold, fontSize: 16, color: '#111' },
-  leaf: { position: 'absolute', top: 56, left: 24, borderWidth: 1, borderColor: '#333' },
-  peek: { paddingTop: 56 },
-  card: { borderRadius: 24, overflow: 'hidden', backgroundColor: '#222' },
+  topShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 130 },
+  card: { overflow: 'hidden', backgroundColor: '#222' },
 });
