@@ -49,7 +49,7 @@ function Info({ dish, bottom }: { dish: ProtoDish; bottom: number }) {
   );
 }
 
-type Size = 'current' | 'tall' | 'full';
+type Size = 'current' | 'tall' | 'header';
 
 function Carousel({ size }: { size: Size }) {
   const [{ width, height }, onLayout] = useSize();
@@ -59,22 +59,30 @@ function Carousel({ size }: { size: Size }) {
     current: { side: 24, gap: 10, top: 56, bottom: BAR_SPACE - 20, text: 18, radius: 24 },
     // Back button sits on the photo; the card reaches behind the prototype bar.
     tall: { side: 16, gap: 6, top: 4, bottom: insets.bottom, text: 68, radius: 28 },
-    // Under the status bar too, edge to edge top and bottom.
-    full: { side: 10, gap: 4, top: 0, bottom: 0, text: insets.bottom + 68, radius: 28 },
+    // Keeps the header band (back + counter); only the bottom grows.
+    header: { side: 24, gap: 10, top: 56, bottom: insets.bottom, text: 68, radius: 24 },
   }[size];
   const cardWidth = width - side * 2;
+  const [index, setIndex] = useState(0);
   const position = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler((e) => {
     position.value = e.contentOffset.x / (cardWidth + gap);
   });
+  const settle = (i: number) => {
+    setIndex(Math.max(0, Math.min(DISHES.length - 1, i)));
+    tick();
+  };
   useAnimatedReaction(
     () => Math.round(position.value),
     (next, prev) => {
-      if (prev !== null && next !== prev) runOnJS(tick)();
+      if (prev !== null && next !== prev) runOnJS(settle)(next);
     },
   );
   return (
-    <View style={[styles.fill, { paddingTop: top, marginTop: size === 'full' ? -insets.top : 0 }]} onLayout={onLayout}>
+    <View style={[styles.fill, { paddingTop: top, }]} onLayout={onLayout}>
+      {size === 'header' && (
+        <Text style={styles.counter}>{index + 1} of {DISHES.length}</Text>
+      )}
       {width > 0 && (
         <Animated.ScrollView
           horizontal
@@ -120,7 +128,7 @@ function Slide({ dish, index, position, width, height, radius, text }: { dish: P
 
 export const Current = () => <Carousel size="current" />;
 export const Tall = () => <Carousel size="tall" />;
-export const Full = () => <Carousel size="full" />;
+export const Header = () => <Carousel size="header" />;
 
 const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: '#000' },
@@ -136,6 +144,7 @@ const styles = StyleSheet.create({
   missingText: { color: '#FFB454' },
   cook: { height: 52, marginTop: 6, borderRadius: 26, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   cookText: { fontFamily: FontFamily.bodyBold, fontSize: 16, color: '#111' },
+  counter: { position: 'absolute', top: 18, alignSelf: 'center', fontFamily: FontFamily.bodyBold, fontSize: 14, color: '#fff' },
   topShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 130 },
   card: { overflow: 'hidden', backgroundColor: '#222' },
 });
