@@ -1,5 +1,5 @@
-// PROTOTYPE (wayfinder ticket #25): five card directions on the existing /deck
-// route, switchable via ?variant=A..E from the floating bottom bar. Throwaway.
+// PROTOTYPE (wayfinder ticket #25): round 2, four card directions on the existing /deck
+// route, switchable via ?variant=F..I from the floating bottom bar. Throwaway.
 // The question: what should the card look and feel like?
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -8,18 +8,16 @@ import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
 import { BackButton } from '@/components/back-button';
-import { VariantA } from './variant-a';
-import { VariantB } from './variant-b';
-import { VariantC } from './variant-c';
-import { VariantD } from './variant-d';
-import { VariantE } from './variant-e';
+import { VariantF } from './variant-f';
+import { VariantG } from './variant-g';
+import { VariantH } from './variant-h';
+import { VariantI } from './variant-i';
 
 const VARIANTS = [
-  { key: 'A', name: 'La heladera', View: VariantA },
-  { key: 'B', name: 'El álbum', View: VariantB },
-  { key: 'C', name: 'La comanda', View: VariantC },
-  { key: 'D', name: 'La rueda', View: VariantD },
-  { key: 'E', name: 'La mesada', View: VariantE },
+  { key: 'F', name: 'Just food', View: VariantF },
+  { key: 'G', name: 'The friend', View: VariantG },
+  { key: 'H', name: 'This or that', View: VariantH },
+  { key: 'I', name: 'Start with…', View: VariantI },
 ] as const;
 
 export default function PrototypeDeck() {
@@ -39,16 +37,16 @@ export default function PrototypeDeck() {
         <current.View />
       </View>
       <View style={[styles.back, { top: insets.top + 8 }]}>
-        <BackButton accessibilityLabel="Volver" />
+        <BackButton accessibilityLabel="Back" />
       </View>
       <View style={[styles.bar, { bottom: insets.bottom + 8 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Variante anterior" hitSlop={8} onPress={() => step(-1)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Previous variant" hitSlop={8} onPress={() => step(-1)}>
           <Text style={styles.arrow}>‹</Text>
         </Pressable>
         <Text style={styles.label}>
           {current.key} · {current.name}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Variante siguiente" hitSlop={8} onPress={() => step(1)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Next variant" hitSlop={8} onPress={() => step(1)}>
           <Text style={styles.arrow}>›</Text>
         </Pressable>
       </View>
