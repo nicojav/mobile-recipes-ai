@@ -95,6 +95,17 @@ Worker needs its own provider secret (e.g. `GROQ_KEY`) — see
 Test on a real device via Expo Go, not just the simulator — the simulator
 won't tell you whether the swipe gesture feels right.
 
+### Running a prototype
+
+Throwaway design prototypes live on `prototype/*` branches. Run one without
+leaving your current branch:
+
+```
+npm run prototype                 # pick from a list
+npm run prototype -- deck         # by part of its name
+npm run prototype -- deck --dev   # with fast refresh
+```
+
 ## Status
 
 Phase 1 (kitchen list → suggestion deck → detail → saved recipes → rate

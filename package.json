@@ -6,6 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "prototype": "node scripts/prototype.mjs"
   }
 }
