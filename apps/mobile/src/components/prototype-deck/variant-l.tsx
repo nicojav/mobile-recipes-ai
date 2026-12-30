@@ -145,7 +145,7 @@ export function FaceDown(props: WaitingProps & { small?: boolean }) {
   return (
     <LinearGradient colors={['#3E5C45', '#22331F']} style={[local.fill, local.center]}>
       <Animated.View style={style}>
-        <Pot size={props.small ? 36 : 72} color="#E9F0E4" />
+        <Pot size={props.small ? 90 : 72} color="#E9F0E4" />
       </Animated.View>
       {!props.small && <Line {...props} text="Dealing five dishes…" />}
     </LinearGradient>

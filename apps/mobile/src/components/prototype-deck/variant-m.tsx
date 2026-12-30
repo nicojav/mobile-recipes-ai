@@ -11,6 +11,7 @@ import Animated, {
   runOnJS,
   useAnimatedReaction,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withSpring,
   type SharedValue,
@@ -95,17 +96,20 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
     .enabled(!open && !atEnd)
     .activeOffsetY(15)
     .failOffsetX([-15, 15])
+    .onStart((e) => {
+      grab.value = e.translationY;
+    })
     .onUpdate((e) => {
-      zoom.value = Math.max(0, Math.min(1, e.translationY / 260));
+      zoom.value = Math.max(0, Math.min(1, (e.translationY - grab.value) / 260));
     })
     .onEnd((e) => {
       const commit = zoom.value > 0.35 || e.velocityY > 700;
-      zoom.value = withSpring(commit ? 1 : 0, ZOOM);
+      zoom.value = withSpring(commit ? 1 : 0, { ...ZOOM, velocity: e.velocityY / 260 });
       if (commit) {
         runOnJS(setOpen)(true);
         runOnJS(thump)();
       }
-    }), [open, atEnd, zoom]);
+    }), [open, atEnd, zoom, grab]);
 
   const show = () => {
     thump();
@@ -215,6 +219,10 @@ function EndSlide({ position, width, height, onRestart }: { position: SharedValu
 
 // One dish of the grid. At zoom 0 it sits exactly where its card is in the
 // pager, so the card appears to shrink into place.
+//
+// Nothing here changes layout while zooming. The tile stays card-sized and is
+// scaled down to its grid slot; what's inside is scaled back the other way so
+// it never looks squashed.
 const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, width, height, onPick, pending, dealDelay }: { pending: boolean; dealDelay: number; dish: ProtoDish; index: number; isCurrent: boolean; position: SharedValue<number>; zoom: SharedValue<number>; width: number; height: number; onPick: (i: number) => void }) {
   const row = Math.floor(index / 2);
   const rowHeight = (height - BAR - GAP * 2) / 3;
@@ -225,32 +233,86 @@ const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, width,
     width: index === DISHES.length - 1 ? width - 16 * 2 : half,
     height: rowHeight,
   };
-  const box = useAnimatedStyle(() => {
+  const cardWidth = width - SIDE * 2;
+  // The photo is square and card-tall; this is how small it can get and still
+  // cover the grid slot.
+  const cover = Math.max(to.width, to.height) / height;
+
+  // Where the tile is at this point of the zoom, as a rectangle.
+  // A derived value, not a helper function: Reanimated would not see the shared
+  // values inside a function, and the styles would never update.
+  const rect = useDerivedValue(() => {
     const z = zoom.value;
-    // The grid is invisible at rest. Returning a constant keeps a swipe from
-    // re-laying out all five tiles on every frame.
-    if (z <= 0.001) return { ...to, borderRadius: 18, zIndex: 1 };
-    const cardWidth = width - SIDE * 2;
-    const fromLeft = SIDE + (index - position.value) * (cardWidth + GAP);
+    // At rest the grid is invisible: a constant keeps swipes from touching it.
+    const fromLeft = z <= 0.001 ? SIDE : SIDE + (index - position.value) * (cardWidth + GAP);
     return {
+      z,
       left: interpolate(z, [0, 1], [fromLeft, to.left]),
       top: interpolate(z, [0, 1], [0, to.top]),
-      width: interpolate(z, [0, 1], [cardWidth, to.width]),
-      height: interpolate(z, [0, 1], [height, to.height]),
-      borderRadius: interpolate(z, [0, 1], [24, 18]),
-      zIndex: Math.round(position.value) === index ? 2 : 1,
+      sx: interpolate(z, [0, 1], [1, to.width / cardWidth]),
+      sy: interpolate(z, [0, 1], [1, to.height / height]),
     };
   });
-  const big = useAnimatedStyle(() => ({ opacity: interpolate(zoom.value, [0, 0.35], [1, 0], Extrapolation.CLAMP) }));
-  const small = useAnimatedStyle(() => ({ opacity: interpolate(zoom.value, [0.55, 1], [0, 1], Extrapolation.CLAMP) }));
+
+  const box = useAnimatedStyle(() => {
+    const r = rect.value;
+    return {
+      borderRadius: interpolate(r.z, [0, 1], [24, 18]) / Math.sqrt(r.sx * r.sy),
+      transform: [
+        // Scaling is around the centre, so move centre to centre.
+        { translateX: r.left + (cardWidth * r.sx) / 2 - (SIDE + cardWidth / 2) },
+        { translateY: r.top + (height * r.sy) / 2 - height / 2 },
+        { scaleX: r.sx },
+        { scaleY: r.sy },
+      ],
+    };
+  });
+  const photo = useAnimatedStyle(() => {
+    const r = rect.value;
+    const k = interpolate(r.z, [0, 1], [1, cover]);
+    return { transform: [{ scaleX: k / r.sx }, { scaleY: k / r.sy }] };
+  });
+  // The card's text shrinks evenly and stays on the bottom edge as it fades.
+  const big = useAnimatedStyle(() => {
+    const r = rect.value;
+    return { opacity: interpolate(r.z, [0, 0.35], [1, 0], Extrapolation.CLAMP), transform: [{ scaleY: r.sx / r.sy }] };
+  });
+  const back = useAnimatedStyle(() => {
+    const r = rect.value;
+    const m = Math.max(r.sx, r.sy);
+    return { transform: [{ scaleX: m / r.sx }, { scaleY: m / r.sy }] };
+  });
+  // The tile's own label rides the bottom-left corner of the shrinking photo.
+  const small = useAnimatedStyle(() => {
+    const r = rect.value;
+    return {
+      opacity: interpolate(r.z, [0.55, 1], [0, 1], Extrapolation.CLAMP),
+      transform: [{ translateX: r.left - to.left }, { translateY: r.top + height * r.sy - to.top - to.height }],
+    };
+  });
+
+  const layer = isCurrent ? 2 : 1;
   return (
-    <Animated.View style={[local.tile, box]}>
-      <Pressable accessibilityRole="button" style={local.fill} disabled={pending} onPress={() => onPick(index)}>
-        <Image source={dish.photo} style={card.photo} resizeMode="cover" />
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, big]}>
-          <Info dish={dish} bottom={BAR} />
+    <>
+      <Animated.View style={[local.tile, { left: SIDE, top: 0, width: cardWidth, height, zIndex: layer }, box]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={dish.title} style={local.fill} disabled={pending} onPress={() => onPick(index)}>
+          <Animated.View style={[{ position: 'absolute', top: 0, left: (cardWidth - height) / 2, width: height, height }, photo]}>
+            <Image source={dish.photo} style={card.photo} resizeMode="cover" />
+          </Animated.View>
+          <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, local.fromBottom, big]}>
+            <Info dish={dish} bottom={BAR} />
+          </Animated.View>
+        </Pressable>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, back]}>
+          {pending && (
+            <Animated.View exiting={FlipOutEasyY.delay(dealDelay).duration(450)} style={StyleSheet.absoluteFill}>
+              <FaceDown slow={false} small />
+            </Animated.View>
+          )}
         </Animated.View>
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, small]}>
+      </Animated.View>
+      {!pending && (
+        <Animated.View pointerEvents="none" style={[local.tileLabel, to, { zIndex: layer }, small]}>
           <LinearGradient colors={['transparent', 'rgba(0,0,0,0.85)']} style={card.shade} />
           <View style={local.label}>
             <Text style={local.name} numberOfLines={1}>{dish.short}</Text>
@@ -258,15 +320,10 @@ const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, width,
               {dish.minutes} min · {dish.missing.length ? `${dish.missing.length} missing` : 'all here'}
             </Text>
           </View>
-          {isCurrent && !pending && <View style={local.ring} />}
-        </Animated.View>
-      </Pressable>
-      {pending && (
-        <Animated.View exiting={FlipOutEasyY.delay(dealDelay).duration(450)} style={StyleSheet.absoluteFill} pointerEvents="none">
-          <FaceDown slow={false} small />
+          {isCurrent && <View style={local.ring} />}
         </Animated.View>
       )}
-    </Animated.View>
+    </>
   );
 });
 
@@ -274,6 +331,8 @@ const local = StyleSheet.create({
   fill: { flex: 1 },
   slide: { position: 'absolute', left: SIDE, top: 0, overflow: 'hidden', borderRadius: 24, backgroundColor: '#222' },
   tile: { position: 'absolute', overflow: 'hidden', backgroundColor: '#222' },
+  tileLabel: { position: 'absolute', overflow: 'hidden', borderRadius: 18 },
+  fromBottom: { transformOrigin: 'bottom' },
   label: { position: 'absolute', left: 12, right: 12, bottom: 10 },
   name: { fontFamily: FontFamily.bodySemiBold, fontSize: 15, color: '#fff' },
   sub: { fontFamily: FontFamily.body, fontSize: 12, color: '#E0E0E0' },
