@@ -12,7 +12,7 @@ import * as Haptics from 'expo-haptics';
 import { FontFamily } from '@/constants/theme';
 import { BackButton } from '@/components/back-button';
 import { Deck } from './variant-m';
-import { FaceDown, Pantry, Shape, Shout } from './variant-l';
+import { FaceDown, KitchenSize, Pantry, Shape, Shout, SIZES } from './variant-l';
 
 const VARIANTS = [
   { key: 'L1', name: 'Your kitchen', Waiting: Pantry },
@@ -33,6 +33,7 @@ export default function PrototypeDeck() {
   const current = VARIANTS[index];
   const [slow, setSlow] = useState(false);
   const [run, setRun] = useState(0);
+  const [size, setSize] = useState(0); // index into SIZES, only L3 reacts
 
   const step = (delta: number) => {
     Haptics.selectionAsync();
@@ -42,7 +43,9 @@ export default function PrototypeDeck() {
   return (
     <View style={styles.fill}>
       <View style={[styles.fill, { paddingTop: insets.top }]}>
-        <Batch key={`${current.key}-${slow}-${run}`} variant={current} slow={slow} />
+        <KitchenSize.Provider value={SIZES[size]}>
+          <Batch key={`${current.key}-${slow}-${run}-${size}`} variant={current} slow={slow} />
+        </KitchenSize.Provider>
       </View>
       <View style={[styles.back, { top: insets.top + 8 }]}>
         <BackButton accessibilityLabel="Back" />
@@ -63,6 +66,11 @@ export default function PrototypeDeck() {
         <Pressable accessibilityRole="button" accessibilityLabel="Toggle slow mode" hitSlop={8} onPress={() => setSlow((v) => !v)}>
           <Text style={[styles.label2, !slow && styles.off]}>slow</Text>
         </Pressable>
+        {current.key === 'L3' && (
+          <Pressable accessibilityRole="button" accessibilityLabel="Change kitchen size" hitSlop={8} onPress={() => setSize((i) => (i + 1) % SIZES.length)}>
+            <Text style={styles.label2}>{SIZES[size]}▾</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -111,15 +119,15 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 18,
+    gap: 12,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 999,
     backgroundColor: '#FF2D95',
     elevation: 8,
   },
   arrow: { color: '#fff', fontSize: 26, lineHeight: 28, fontFamily: FontFamily.bodyBold },
-  label: { color: '#fff', fontSize: 14, fontFamily: FontFamily.bodyBold, minWidth: 118, textAlign: 'center' },
+  label: { color: '#fff', fontSize: 14, fontFamily: FontFamily.bodyBold, minWidth: 104, textAlign: 'center' },
   label2: { color: '#fff', fontSize: 16, fontFamily: FontFamily.bodyBold },
   off: { opacity: 0.5 },
 });

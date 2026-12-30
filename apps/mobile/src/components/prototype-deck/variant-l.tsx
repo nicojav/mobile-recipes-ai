@@ -1,6 +1,6 @@
 // PROTOTYPE (wayfinder ticket #27) — four takes on the wait. Each one covers
 // the first wait (nothing yet) and the tail (dishes 3-5 still coming). Throwaway.
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, {
   FadeInDown,
@@ -21,6 +21,18 @@ import { styles as card } from './variant-f';
 // What the sample kitchen has switched on.
 const KITCHEN = ['eggs', 'potatoes', 'onion', 'scallion', 'cherry tomatoes', 'soft cheese', 'pasta', 'rice', 'cutlets', 'tomato sauce', 'bell pepper'];
 const TINTS = ['#2F4A37', '#6B4A1F', '#6E3326', '#33455C'];
+
+// Edge cases for L3, picked from the pink bar. Condiments are left out on
+// purpose: "cumin" is not worth a full screen.
+export const SIZES = [11, 40, 3, 1, 0] as const;
+export const KitchenSize = createContext<number>(SIZES[0]);
+const BIG_KITCHEN = [...KITCHEN, 'zucchini', 'pumpkin', 'spinach', 'lettuce', 'carrots', 'leeks', 'mushrooms', 'sweet potato', 'lemon', 'apples', 'ham', 'mozzarella', 'ricotta', 'cream', 'butter', 'milk', 'chicken thighs', 'ground beef', 'hake fillets', 'chorizo', 'lentils', 'chickpeas', 'polenta', 'breadcrumbs', 'canned tomatoes', 'peas', 'puff pastry', 'empanada wrappers', 'dulce de leche'];
+
+// A different order on every wait, so a big kitchen doesn't always lead with
+// the same few things.
+function shuffle(list: string[]) {
+  return list.map((v) => [Math.random(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+}
 
 export interface WaitingProps {
   slow: boolean; // the provider is rate limiting us
@@ -106,17 +118,22 @@ export function Shape(props: WaitingProps) {
 
 // L3: one ingredient at a time, as big as it gets.
 export function Shout(props: WaitingProps) {
-  const n = useTicker(750);
-  const name = KITCHEN[n % KITCHEN.length];
+  const size = useContext(KitchenSize);
+  const [pool] = useState(() => shuffle(BIG_KITCHEN.slice(0, size)));
+  // Few things: slow down so the loop doesn't feel like a stutter.
+  const n = useTicker(pool.length <= 3 ? 1300 : 750);
+  // One thing (or none): hold still.
+  const turn = pool.length > 1 ? n : 0;
+  const name = pool.length ? pool[turn % pool.length] : 'anything goes';
   return (
-    <Animated.View style={[local.fill, local.shout, { backgroundColor: TINTS[n % TINTS.length] }]}>
-      <Text style={local.kicker}>Something with</Text>
+    <Animated.View style={[local.fill, local.shout, { backgroundColor: TINTS[turn % TINTS.length] }]}>
+      <Text style={local.kicker}>{pool.length ? 'You’ve got' : 'Empty kitchen?'}</Text>
       <View style={local.stage}>
-        <Animated.Text key={n} entering={FadeInDown.duration(220)} exiting={FadeOutUp.duration(220)} style={local.word} adjustsFontSizeToFit numberOfLines={2}>
+        <Animated.Text key={turn} entering={FadeInDown.duration(220)} exiting={FadeOutUp.duration(220)} style={local.word} adjustsFontSizeToFit numberOfLines={2}>
           {name}
         </Animated.Text>
       </View>
-      <Line {...props} text="…is on the way" />
+      <Line {...props} text="Finding something to make…" />
     </Animated.View>
   );
 }
