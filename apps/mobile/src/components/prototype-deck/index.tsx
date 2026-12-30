@@ -1,6 +1,6 @@
-// PROTOTYPE (wayfinder ticket #26): zoom out (M3) was picked. Comparing three
+// PROTOTYPE (wayfinder ticket #26): zoom out (M3) was picked. Comparing six
 // feels for moving between dishes, on the existing /deck route, switchable via
-// ?variant=T1..T3 from the floating bottom bar. Throwaway.
+// ?variant=T1..T6 from the floating bottom bar. Throwaway.
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,12 +8,15 @@ import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
 import { BackButton } from '@/components/back-button';
-import { Glide, Depth, Parallax } from './variant-m';
+import { Glide, Depth, Parallax, Toss, Cube, Melt } from './variant-m';
 
 const VARIANTS = [
   { key: 'T1', name: 'Glide', View: Glide },
   { key: 'T2', name: 'Stacked depth', View: Depth },
   { key: 'T3', name: 'Soft parallax', View: Parallax },
+  { key: 'T4', name: 'Card toss', View: Toss },
+  { key: 'T5', name: 'Cube', View: Cube },
+  { key: 'T6', name: 'Melt', View: Melt },
 ] as const;
 
 export default function PrototypeDeck() {

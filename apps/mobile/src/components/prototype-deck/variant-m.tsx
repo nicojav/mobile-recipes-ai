@@ -21,7 +21,7 @@ import { FontFamily } from '@/constants/theme';
 import { DISHES, type ProtoDish } from './data';
 import { Info, styles as card } from './variant-f';
 
-type Feel = 'glide' | 'depth' | 'parallax';
+type Feel = 'glide' | 'depth' | 'parallax' | 'toss' | 'cube' | 'melt';
 
 const SIDE = 24;
 const GAP = 10;
@@ -152,15 +152,54 @@ function Slide({ dish, index, feel, position, width, height }: { dish: ProtoDish
         transform: [{ translateX: d * 14 }, { scale: interpolate(d, [0, 1], [1, 0.9], Extrapolation.CLAMP) }],
       };
     }
+    // For the stacked feels: a dish already passed goes fully off screen, so
+    // its invisible card can't swallow taps meant for the one below.
+    const gone = d <= -1;
+    if (feel === 'toss') {
+      // The top card is thrown off on an arc; the next one rises to meet you.
+      const out = Math.max(0, -d);
+      const wait = Math.max(0, d);
+      return {
+        zIndex: -index,
+        opacity: wait > 1 ? 0 : 1,
+        transform: [
+          { translateX: gone ? -width * 3 : -out * width * 1.25 },
+          { translateY: out * out * 90 },
+          { rotate: `${-out * 14}deg` },
+          { scale: 1 - Math.min(wait, 1) * 0.08 },
+        ],
+      };
+    }
+    if (feel === 'melt') {
+      // Nothing travels: one dish dissolves into the next.
+      return {
+        zIndex: -index,
+        opacity: d > 1 || gone ? 0 : d < 0 ? 1 + d : 1,
+        transform: [{ translateX: gone ? -width * 3 : 0 }, { scale: 1 }],
+      };
+    }
+    if (feel === 'cube') {
+      const turn = Math.max(-1, Math.min(1, d));
+      return {
+        zIndex: -index,
+        opacity: Math.abs(d) >= 1.5 ? 0 : 1,
+        // Each face hinges on the edge it shares with its neighbour.
+        transformOrigin: d > 0 ? 'left center' : 'right center',
+        transform: [{ perspective: 1200 }, { translateX: d * (width + SIDE) }, { rotateY: `${turn * 70}deg` }],
+      };
+    }
     return { zIndex: -index, opacity: 1, transform: [{ translateX: d * (width + (feel === 'depth' ? SIDE + 4 : GAP)) }, { scale: 1 }] };
   });
   const photo = useAnimatedStyle(() => ({
-    transform: [{ translateX: feel === 'parallax' ? (position.value - index) * width * 0.25 : 0 }],
+    transform: [
+      { translateX: feel === 'parallax' ? (position.value - index) * width * 0.25 : 0 },
+      { scale: feel === 'melt' ? 1 + Math.min(1, Math.abs(index - position.value)) * 0.15 : 1 },
+    ],
   }));
   const text = useAnimatedStyle(() => {
     const d = index - position.value;
     return {
-      opacity: interpolate(Math.abs(d), [0, 1], [1, 0], Extrapolation.CLAMP),
+      opacity: interpolate(Math.abs(d), [0, feel === 'melt' ? 0.5 : 1], [1, 0], Extrapolation.CLAMP),
       transform: [{ translateX: feel === 'parallax' ? d * 40 : 0 }],
     };
   });
@@ -246,6 +285,9 @@ function Tile({ dish, index, current, position, zoom, width, height, onPick }: {
 export const Glide = () => <Deck feel="glide" />;
 export const Depth = () => <Deck feel="depth" />;
 export const Parallax = () => <Deck feel="parallax" />;
+export const Toss = () => <Deck feel="toss" />;
+export const Cube = () => <Deck feel="cube" />;
+export const Melt = () => <Deck feel="melt" />;
 
 const local = StyleSheet.create({
   fill: { flex: 1 },
