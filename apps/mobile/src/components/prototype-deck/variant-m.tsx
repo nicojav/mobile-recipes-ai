@@ -1,6 +1,6 @@
 // PROTOTYPE (wayfinder ticket #26) — spring pager with soft parallax (picked),
 // plus a zoom out where the card itself shrinks into the grid.
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -31,6 +31,10 @@ const TOP = 56;
 const BAR = 68; // the pink prototype switcher
 const END = DISHES.length; // position of the end slide
 
+// The grid's layout, switched from the pink bar: 'mixed' is two, two and one
+// wide; 'card' keeps every tile the same shape as the card (three and two).
+export const GridShape = createContext<'mixed' | 'card'>('mixed');
+
 // Critically damped: settles without a bounce or a hard stop.
 const PAGE = { damping: 26, stiffness: 170, mass: 0.9 };
 const ZOOM = { damping: 24, stiffness: 190, mass: 0.9 };
@@ -54,6 +58,7 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
   const zoom = useSharedValue(deal ? 1 : 0); // 0 = card, 1 = grid
   const start = useSharedValue(0);
   const grab = useSharedValue(0); // finger travel used up before the drag was recognised
+  const hero = useSharedValue(0); // the dish that shrinks into, or grows out of, the grid
 
   const cardWidth = width - SIDE * 2;
   const cardHeight = height - TOP - insets.bottom;
@@ -98,6 +103,7 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
     .failOffsetX([-15, 15])
     .onStart((e) => {
       grab.value = e.translationY;
+      hero.value = Math.round(position.value);
     })
     .onUpdate((e) => {
       zoom.value = Math.max(0, Math.min(1, (e.translationY - grab.value) / 260));
@@ -109,11 +115,12 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
         runOnJS(setOpen)(true);
         runOnJS(thump)();
       }
-    }), [open, atEnd, zoom, grab]);
+    }), [open, atEnd, zoom, grab, hero, position]);
 
   const show = () => {
     thump();
     setOpen(true);
+    hero.value = index;
     zoom.value = withSpring(1, ZOOM);
   };
   const dealt = useRef(false); // a card has already been opened
@@ -124,8 +131,9 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
     setIndex(i);
     // The pager is hidden while the grid is up, so it can move unseen.
     position.value = i;
-    zoom.value = withSpring(0, ZOOM);
-  }, [position, zoom]);
+    hero.value = i;
+    zoom.value = withSpring(0, { ...ZOOM, overshootClamping: true });
+  }, [position, zoom, hero]);
 
   // Dealing: once the first dishes have flipped, the first card grows by itself.
   const dealing = !!deal && ready > 0;
@@ -155,7 +163,7 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
             </Animated.View>
             <Animated.View style={[StyleSheet.absoluteFill, grid]} pointerEvents={open ? 'auto' : 'none'}>
               {DISHES.map((d, i) => (
-                <Tile key={d.id} dish={d} index={i} isCurrent={i === index} position={position} zoom={zoom} width={width} height={cardHeight} onPick={pick} pending={i >= ready} dealDelay={deal ? (i < 2 ? i : i - 2) * 160 : 0} />
+                <Tile key={d.id} dish={d} index={i} isCurrent={i === index} position={position} zoom={zoom} hero={hero} width={width} height={cardHeight} onPick={pick} pending={i >= ready} dealDelay={deal ? (i < 2 ? i : i - 2) * 160 : 0} />
               ))}
             </Animated.View>
           </View>
@@ -217,23 +225,38 @@ function EndSlide({ position, width, height, onRestart }: { position: SharedValu
   );
 }
 
-// One dish of the grid. At zoom 0 it sits exactly where its card is in the
-// pager, so the card appears to shrink into place.
+// One dish of the grid. Only the hero travels: at zoom 0 it sits exactly where
+// its card is in the pager, so the card appears to shrink into place. The other
+// four fade in and out where they are.
 //
 // Nothing here changes layout while zooming. The tile stays card-sized and is
 // scaled down to its grid slot; what's inside is scaled back the other way so
 // it never looks squashed.
-const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, width, height, onPick, pending, dealDelay }: { pending: boolean; dealDelay: number; dish: ProtoDish; index: number; isCurrent: boolean; position: SharedValue<number>; zoom: SharedValue<number>; width: number; height: number; onPick: (i: number) => void }) {
-  const row = Math.floor(index / 2);
-  const rowHeight = (height - BAR - GAP * 2) / 3;
-  const half = (width - 16 * 2 - GAP) / 2;
-  const to = {
-    left: 16 + (index % 2) * (half + GAP),
-    top: row * (rowHeight + GAP),
-    width: index === DISHES.length - 1 ? width - 16 * 2 : half,
-    height: rowHeight,
-  };
+const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, hero, width, height, onPick, pending, dealDelay }: { pending: boolean; dealDelay: number; dish: ProtoDish; index: number; isCurrent: boolean; position: SharedValue<number>; zoom: SharedValue<number>; hero: SharedValue<number>; width: number; height: number; onPick: (i: number) => void }) {
   const cardWidth = width - SIDE * 2;
+  const shape = useContext(GridShape);
+  let to;
+  if (shape === 'card') {
+    const scale = Math.min((width - 16 * 2 - GAP * 2) / 3 / cardWidth, (height - BAR - GAP) / 2 / height);
+    const w = cardWidth * scale;
+    const h = height * scale;
+    const [row, column, columns] = index < 3 ? [0, index, 3] : [1, index - 3, 2];
+    to = {
+      left: (width - columns * w - (columns - 1) * GAP) / 2 + column * (w + GAP),
+      top: (height - BAR - h * 2 - GAP) / 2 + row * (h + GAP),
+      width: w,
+      height: h,
+    };
+  } else {
+    const rowHeight = (height - BAR - GAP * 2) / 3;
+    const half = (width - 16 * 2 - GAP) / 2;
+    to = {
+      left: 16 + (index % 2) * (half + GAP),
+      top: Math.floor(index / 2) * (rowHeight + GAP),
+      width: index === DISHES.length - 1 ? width - 16 * 2 : half,
+      height: rowHeight,
+    };
+  }
   // The photo is square and card-tall; this is how small it can get and still
   // cover the grid slot.
   const cover = Math.max(to.width, to.height) / height;
@@ -243,20 +266,39 @@ const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, width,
   // values inside a function, and the styles would never update.
   const rect = useDerivedValue(() => {
     const z = zoom.value;
+    const sx = to.width / cardWidth;
+    const sy = to.height / height;
+    if (hero.value !== index) {
+      // Not travelling: settle into its own slot while fading.
+      const p = interpolate(z, [0, 1], [0.88, 1]);
+      return {
+        z: 1,
+        left: to.left + (to.width * (1 - p)) / 2,
+        top: to.top + (to.height * (1 - p)) / 2,
+        sx: sx * p,
+        sy: sy * p,
+        fade: interpolate(z, [0.3, 1], [0, 1], Extrapolation.CLAMP),
+        layer: 1,
+      };
+    }
     // At rest the grid is invisible: a constant keeps swipes from touching it.
     const fromLeft = z <= 0.001 ? SIDE : SIDE + (index - position.value) * (cardWidth + GAP);
     return {
       z,
       left: interpolate(z, [0, 1], [fromLeft, to.left]),
       top: interpolate(z, [0, 1], [0, to.top]),
-      sx: interpolate(z, [0, 1], [1, to.width / cardWidth]),
-      sy: interpolate(z, [0, 1], [1, to.height / height]),
+      sx: interpolate(z, [0, 1], [1, sx]),
+      sy: interpolate(z, [0, 1], [1, sy]),
+      fade: 1,
+      layer: 2,
     };
   });
 
   const box = useAnimatedStyle(() => {
     const r = rect.value;
     return {
+      opacity: r.fade,
+      zIndex: r.layer,
       borderRadius: interpolate(r.z, [0, 1], [24, 18]) / Math.sqrt(r.sx * r.sy),
       transform: [
         // Scaling is around the centre, so move centre to centre.
@@ -286,15 +328,15 @@ const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, width,
   const small = useAnimatedStyle(() => {
     const r = rect.value;
     return {
-      opacity: interpolate(r.z, [0.55, 1], [0, 1], Extrapolation.CLAMP),
+      opacity: r.fade * interpolate(r.z, [0.55, 1], [0, 1], Extrapolation.CLAMP),
+      zIndex: r.layer,
       transform: [{ translateX: r.left - to.left }, { translateY: r.top + height * r.sy - to.top - to.height }],
     };
   });
 
-  const layer = isCurrent ? 2 : 1;
   return (
     <>
-      <Animated.View style={[local.tile, { left: SIDE, top: 0, width: cardWidth, height, zIndex: layer }, box]}>
+      <Animated.View style={[local.tile, { left: SIDE, top: 0, width: cardWidth, height }, box]}>
         <Pressable accessibilityRole="button" accessibilityLabel={dish.title} style={local.fill} disabled={pending} onPress={() => onPick(index)}>
           <Animated.View style={[{ position: 'absolute', top: 0, left: (cardWidth - height) / 2, width: height, height }, photo]}>
             <Image source={dish.photo} style={card.photo} resizeMode="cover" />
@@ -312,10 +354,10 @@ const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, width,
         </Animated.View>
       </Animated.View>
       {!pending && (
-        <Animated.View pointerEvents="none" style={[local.tileLabel, to, { zIndex: layer }, small]}>
+        <Animated.View pointerEvents="none" style={[local.tileLabel, to, small]}>
           <LinearGradient colors={['transparent', 'rgba(0,0,0,0.85)']} style={card.shade} />
           <View style={local.label}>
-            <Text style={local.name} numberOfLines={1}>{dish.short}</Text>
+            <Text style={local.name} numberOfLines={2}>{dish.short}</Text>
             <Text style={[local.sub, dish.missing.length > 0 && local.amber]}>
               {dish.minutes} min · {dish.missing.length ? `${dish.missing.length} missing` : 'all here'}
             </Text>

@@ -11,7 +11,7 @@ import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
 import { BackButton } from '@/components/back-button';
-import { Deck } from './variant-m';
+import { Deck, GridShape } from './variant-m';
 import { FaceDown, KitchenSize, Pantry, Shape, Shout, SIZES } from './variant-l';
 
 const VARIANTS = [
@@ -34,6 +34,7 @@ export default function PrototypeDeck() {
   const [slow, setSlow] = useState(false);
   const [run, setRun] = useState(0);
   const [size, setSize] = useState(0); // index into SIZES, only L3 reacts
+  const [grid, setGrid] = useState<'mixed' | 'card'>('mixed');
 
   const step = (delta: number) => {
     Haptics.selectionAsync();
@@ -44,7 +45,9 @@ export default function PrototypeDeck() {
     <View style={styles.fill}>
       <View style={[styles.fill, { paddingTop: insets.top }]}>
         <KitchenSize.Provider value={SIZES[size]}>
-          <Batch key={`${current.key}-${slow}-${run}-${size}`} variant={current} slow={slow} />
+          <GridShape.Provider value={grid}>
+            <Batch key={`${current.key}-${slow}-${run}-${size}`} variant={current} slow={slow} />
+          </GridShape.Provider>
         </KitchenSize.Provider>
       </View>
       <View style={[styles.back, { top: insets.top + 8 }]}>
@@ -65,6 +68,9 @@ export default function PrototypeDeck() {
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Toggle slow mode" hitSlop={8} onPress={() => setSlow((v) => !v)}>
           <Text style={[styles.label2, !slow && styles.off]}>slow</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change grid layout" hitSlop={8} onPress={() => setGrid((g) => (g === 'mixed' ? 'card' : 'mixed'))}>
+          <Text style={styles.label2}>▦{grid === 'mixed' ? 'A' : 'B'}</Text>
         </Pressable>
         {current.key === 'L3' && (
           <Pressable accessibilityRole="button" accessibilityLabel="Change kitchen size" hitSlop={8} onPress={() => setSize((i) => (i + 1) % SIZES.length)}>
@@ -119,15 +125,15 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
+    gap: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,
     backgroundColor: '#FF2D95',
     elevation: 8,
   },
   arrow: { color: '#fff', fontSize: 26, lineHeight: 28, fontFamily: FontFamily.bodyBold },
-  label: { color: '#fff', fontSize: 14, fontFamily: FontFamily.bodyBold, minWidth: 104, textAlign: 'center' },
+  label: { color: '#fff', fontSize: 14, fontFamily: FontFamily.bodyBold, minWidth: 96, textAlign: 'center' },
   label2: { color: '#fff', fontSize: 16, fontFamily: FontFamily.bodyBold },
   off: { opacity: 0.5 },
 });
