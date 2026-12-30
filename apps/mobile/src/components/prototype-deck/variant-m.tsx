@@ -1,11 +1,14 @@
 // PROTOTYPE (wayfinder ticket #26) — spring pager plus a zoom out where the
-// card itself shrinks into the grid.
-import { useState } from 'react';
+// card itself shrinks into the grid. T3 (soft parallax) was picked; the other
+// feels stay only so the file still reads against ticket #26.
+import { useEffect, useState, useRef, type ComponentType } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
+  FadeIn,
   interpolate,
+  FlipOutEasyY,
   runOnJS,
   useAnimatedReaction,
   useAnimatedStyle,
@@ -20,6 +23,7 @@ import * as Haptics from 'expo-haptics';
 import { FontFamily } from '@/constants/theme';
 import { DISHES, type ProtoDish } from './data';
 import { Info, styles as card } from './variant-f';
+import { FaceDown, type WaitingProps } from './variant-l';
 
 type Feel = 'glide' | 'depth' | 'parallax' | 'toss' | 'cube' | 'melt';
 
@@ -36,13 +40,21 @@ const ZOOM = { damping: 24, stiffness: 190, mass: 0.9 };
 const tick = () => Haptics.selectionAsync();
 const thump = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-function Deck({ feel }: { feel: Feel }) {
+interface DeckProps {
+  feel?: Feel;
+  ready: number; // how many dishes have arrived
+  slow: boolean;
+  Waiting: ComponentType<WaitingProps>;
+  deal?: boolean; // #27 L4: the first wait is the grid itself
+}
+
+export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProps) {
   const insets = useSafeAreaInsets();
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const [index, setIndex] = useState(0);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!deal);
   const position = useSharedValue(0); // which dish, fractional while dragging
-  const zoom = useSharedValue(0); // 0 = card, 1 = grid
+  const zoom = useSharedValue(deal ? 1 : 0); // 0 = card, 1 = grid
   const start = useSharedValue(0);
 
   const cardWidth = width - SIDE * 2;
@@ -101,7 +113,9 @@ function Deck({ feel }: { feel: Feel }) {
     setOpen(true);
     zoom.value = withSpring(1, ZOOM);
   };
+  const dealt = useRef(false); // a card has already been opened
   const pick = (i: number) => {
+    dealt.current = true;
     thump();
     setOpen(false);
     setIndex(i);
@@ -109,6 +123,18 @@ function Deck({ feel }: { feel: Feel }) {
     position.value = i;
     zoom.value = withSpring(0, ZOOM);
   };
+
+  // Dealing: once the first dishes have flipped, the first card grows by itself.
+  const dealing = !!deal && ready > 0;
+  useEffect(() => {
+    if (!dealing) return;
+    const id = setTimeout(() => {
+      if (!dealt.current) pick(0);
+    }, 1300);
+    return () => clearTimeout(id);
+    // pick only closes over stable setters and shared values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dealing]);
 
   const pager = useAnimatedStyle(() => ({ opacity: zoom.value > 0.001 ? 0 : 1 }));
   const grid = useAnimatedStyle(() => ({ opacity: zoom.value > 0.001 ? 1 : 0 }));
@@ -120,19 +146,19 @@ function Deck({ feel }: { feel: Feel }) {
           <View style={{ width, height: cardHeight }}>
             <Animated.View style={[StyleSheet.absoluteFill, pager]} pointerEvents={open ? 'none' : 'auto'}>
               {DISHES.map((d, i) => (
-                <Slide key={d.id} dish={d} index={i} feel={feel} position={position} width={cardWidth} height={cardHeight} />
+                <Slide key={d.id} dish={d} index={i} feel={feel} position={position} width={cardWidth} height={cardHeight} pending={i >= ready ? <Waiting slow={slow} compact={ready > 0} /> : null} />
               ))}
               <EndSlide position={position} width={cardWidth} height={cardHeight} onRestart={() => (position.value = withSpring(0, PAGE))} />
             </Animated.View>
             <Animated.View style={[StyleSheet.absoluteFill, grid]} pointerEvents={open ? 'auto' : 'none'}>
               {DISHES.map((d, i) => (
-                <Tile key={d.id} dish={d} index={i} current={index} position={position} zoom={zoom} width={width} height={cardHeight} onPick={pick} />
+                <Tile key={d.id} dish={d} index={i} current={index} position={position} zoom={zoom} width={width} height={cardHeight} onPick={pick} pending={i >= ready} dealDelay={deal ? (i < 2 ? i : i - 2) * 160 : 0} />
               ))}
             </Animated.View>
           </View>
         </GestureDetector>
       )}
-      {index < END && !open && (
+      {ready > 0 && index < END && !open && (
         <Pressable accessibilityRole="button" style={local.pill} hitSlop={10} onPress={show}>
           <Text style={local.counter}>{index + 1} of {DISHES.length}  ▦</Text>
         </Pressable>
@@ -141,7 +167,7 @@ function Deck({ feel }: { feel: Feel }) {
   );
 }
 
-function Slide({ dish, index, feel, position, width, height }: { dish: ProtoDish; index: number; feel: Feel; position: SharedValue<number>; width: number; height: number }) {
+function Slide({ dish, index, feel, position, width, height, pending }: { dish: ProtoDish; index: number; feel: Feel; position: SharedValue<number>; width: number; height: number; pending: React.ReactNode }) {
   const frame = useAnimatedStyle(() => {
     const d = index - position.value; // >0 still to come, <0 already passed
     if (feel === 'depth' && d > 0) {
@@ -205,13 +231,17 @@ function Slide({ dish, index, feel, position, width, height }: { dish: ProtoDish
   });
   return (
     <Animated.View style={[local.slide, { width, height }, frame]}>
-      <Animated.View style={[StyleSheet.absoluteFill, photo]}>
-        <Image source={dish.photo} style={card.photo} resizeMode="cover" />
-      </Animated.View>
-      <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.45)', 'transparent']} style={card.topShade} />
-      <Animated.View style={[StyleSheet.absoluteFill, text]}>
-        <Info dish={dish} bottom={BAR} />
-      </Animated.View>
+      {pending ?? (
+        <Animated.View entering={FadeIn.duration(450)} style={StyleSheet.absoluteFill}>
+          <Animated.View style={[StyleSheet.absoluteFill, photo]}>
+            <Image source={dish.photo} style={card.photo} resizeMode="cover" />
+          </Animated.View>
+          <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.45)', 'transparent']} style={card.topShade} />
+          <Animated.View style={[StyleSheet.absoluteFill, text]}>
+            <Info dish={dish} bottom={BAR} />
+          </Animated.View>
+        </Animated.View>
+      )}
     </Animated.View>
   );
 }
@@ -235,7 +265,7 @@ function EndSlide({ position, width, height, onRestart }: { position: SharedValu
 
 // One dish of the grid. At zoom 0 it sits exactly where its card is in the
 // pager, so the card appears to shrink into place.
-function Tile({ dish, index, current, position, zoom, width, height, onPick }: { dish: ProtoDish; index: number; current: number; position: SharedValue<number>; zoom: SharedValue<number>; width: number; height: number; onPick: (i: number) => void }) {
+function Tile({ dish, index, current, position, zoom, width, height, onPick, pending, dealDelay }: { pending: boolean; dealDelay: number; dish: ProtoDish; index: number; current: number; position: SharedValue<number>; zoom: SharedValue<number>; width: number; height: number; onPick: (i: number) => void }) {
   const row = Math.floor(index / 2);
   const rowHeight = (height - BAR - GAP * 2) / 3;
   const half = (width - 16 * 2 - GAP) / 2;
@@ -262,7 +292,7 @@ function Tile({ dish, index, current, position, zoom, width, height, onPick }: {
   const small = useAnimatedStyle(() => ({ opacity: interpolate(zoom.value, [0.55, 1], [0, 1], Extrapolation.CLAMP) }));
   return (
     <Animated.View style={[local.tile, box]}>
-      <Pressable accessibilityRole="button" style={local.fill} onPress={() => onPick(index)}>
+      <Pressable accessibilityRole="button" style={local.fill} disabled={pending} onPress={() => onPick(index)}>
         <Image source={dish.photo} style={card.photo} resizeMode="cover" />
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, big]}>
           <Info dish={dish} bottom={BAR} />
@@ -275,19 +305,17 @@ function Tile({ dish, index, current, position, zoom, width, height, onPick }: {
               {dish.minutes} min · {dish.missing.length ? `${dish.missing.length} missing` : 'all here'}
             </Text>
           </View>
-          {index === current && <View style={local.ring} />}
+          {index === current && !pending && <View style={local.ring} />}
         </Animated.View>
       </Pressable>
+      {pending && (
+        <Animated.View exiting={FlipOutEasyY.delay(dealDelay).duration(450)} style={StyleSheet.absoluteFill} pointerEvents="none">
+          <FaceDown slow={false} small />
+        </Animated.View>
+      )}
     </Animated.View>
   );
 }
-
-export const Glide = () => <Deck feel="glide" />;
-export const Depth = () => <Deck feel="depth" />;
-export const Parallax = () => <Deck feel="parallax" />;
-export const Toss = () => <Deck feel="toss" />;
-export const Cube = () => <Deck feel="cube" />;
-export const Melt = () => <Deck feel="melt" />;
 
 const local = StyleSheet.create({
   fill: { flex: 1 },
