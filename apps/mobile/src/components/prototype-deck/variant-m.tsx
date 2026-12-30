@@ -1,182 +1,261 @@
-// PROTOTYPE (wayfinder ticket #26) — moving through and comparing a batch.
-import { useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+// PROTOTYPE (wayfinder ticket #26) — spring pager plus a zoom out where the
+// card itself shrinks into the grid.
+import { useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { FadeIn, FadeOut, SlideInDown, ZoomIn } from 'react-native-reanimated';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  type SharedValue,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
-import { DISHES, missingLabel, type ProtoDish } from './data';
-import { Carousel, type CarouselControls } from './variant-f';
+import { DISHES, type ProtoDish } from './data';
+import { Info, styles as card } from './variant-f';
 
-const AMBER = '#FFB454';
-const counterText = (index: number) => `${index + 1} of ${DISHES.length}`;
-const atEnd = (index: number) => index >= DISHES.length;
-const missingColor = (dish: ProtoDish) => (dish.missing.length ? AMBER : '#BDBDBD');
+type Feel = 'glide' | 'depth' | 'parallax';
 
-// M0 — the baseline: a counter and the swipe.
-export const SwipeOnly = () => (
-  <Carousel header={({ index }) => (atEnd(index) ? null : <Text style={[styles.header, styles.counter]}>{counterText(index)}</Text>)} />
-);
+const SIDE = 24;
+const GAP = 10;
+const TOP = 56;
+const BAR = 68; // the pink prototype switcher
+const END = DISHES.length; // position of the end slide
 
-// M1 — tap the counter for a text-led list, within thumb reach.
-export const List = () => <Carousel header={(c) => <ListHeader {...c} />} />;
+// Critically damped: settles without a bounce or a hard stop.
+const PAGE = { damping: 26, stiffness: 170, mass: 0.9 };
+const ZOOM = { damping: 24, stiffness: 190, mass: 0.9 };
 
-function ListHeader({ index, goTo }: CarouselControls) {
+const tick = () => Haptics.selectionAsync();
+const thump = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+function Deck({ feel }: { feel: Feel }) {
   const insets = useSafeAreaInsets();
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
+  const [index, setIndex] = useState(0);
   const [open, setOpen] = useState(false);
-  if (atEnd(index)) return null;
-  return (
-    <>
-      <Pressable accessibilityRole="button" style={[styles.header, styles.pill]} hitSlop={10} onPress={() => setOpen(true)}>
-        <Text style={styles.counter}>{counterText(index)}  ▾</Text>
-      </Pressable>
-      {open && (
-        <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={styles.backdrop}>
-          <Pressable accessibilityLabel="Close list" style={styles.fill} onPress={() => setOpen(false)} />
-          <Animated.View entering={SlideInDown.duration(220)} style={[styles.sheet, { paddingBottom: insets.bottom + 68 }]}>
-            {DISHES.map((d, i) => (
-              <Pressable key={d.id} accessibilityRole="button" style={[styles.row, i === index && styles.rowCurrent]} onPress={() => { goTo(i); setOpen(false); }}>
-                <Image source={d.photo} style={styles.thumb} />
-                <View style={styles.fill}>
-                  <Text style={styles.rowTitle} numberOfLines={1}>{d.title}</Text>
-                  <Text style={[styles.rowSub, { color: missingColor(d) }]} numberOfLines={1}>{missingLabel(d)}</Text>
-                </View>
-                <Text style={styles.rowSub}>{d.minutes} min</Text>
-              </Pressable>
-            ))}
-          </Animated.View>
-        </Animated.View>
-      )}
-    </>
-  );
-}
+  const position = useSharedValue(0); // which dish, fractional while dragging
+  const zoom = useSharedValue(0); // 0 = card, 1 = grid
+  const start = useSharedValue(0);
 
-// M2 — five segments you can tap or drag across. Amber = something missing.
-export const Scrub = () => <Carousel header={(c) => <ScrubHeader {...c} />} />;
+  const cardWidth = width - SIDE * 2;
+  const cardHeight = height - TOP - insets.bottom;
+  const step = cardWidth + GAP;
 
-const SEG = 34;
-
-function ScrubHeader({ index, goTo }: CarouselControls) {
-  const [dragging, setDragging] = useState(false);
-  const last = useRef(index);
-  if (atEnd(index)) return null;
-  const jump = (x: number) => {
-    const i = Math.max(0, Math.min(DISHES.length - 1, Math.floor(x / SEG)));
-    if (i === last.current) return;
-    last.current = i;
-    goTo(i);
+  const settle = (i: number) => {
+    setIndex(i);
+    tick();
   };
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .onBegin((e) => {
-      last.current = index;
-      setDragging(true);
-      jump(e.x);
+  useAnimatedReaction(
+    () => Math.max(0, Math.min(END, Math.round(position.value))),
+    (next, prev) => {
+      if (prev !== null && next !== prev) runOnJS(settle)(next);
+    },
+  );
+
+  const page = Gesture.Pan()
+    .enabled(!open)
+    .activeOffsetX([-10, 10])
+    .failOffsetY([-15, 15])
+    .onStart(() => {
+      start.value = position.value;
     })
-    .onUpdate((e) => jump(e.x))
-    .onFinalize(() => setDragging(false));
-  return (
-    <>
-      <GestureDetector gesture={pan}>
-        <View style={[styles.header, styles.segments]}>
-          {DISHES.map((d, i) => (
-            <View key={d.id} style={styles.segment}>
-              <View style={[styles.segmentBar, { backgroundColor: d.missing.length ? AMBER : '#fff', opacity: i === index ? 1 : 0.35, height: i === index ? 8 : 4 }]} />
-            </View>
-          ))}
-        </View>
-      </GestureDetector>
-      {dragging && (
-        <View pointerEvents="none" style={styles.scrubLabel}>
-          <Text style={styles.counter}>{DISHES[index].short}</Text>
-        </View>
-      )}
-    </>
-  );
-}
-
-// M3 — swipe the card down (or tap the counter) to see all five photos.
-export function ZoomOut() {
-  const [open, setOpen] = useState(false);
-  const show = () => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setOpen(true);
-  };
-  const down = Gesture.Pan()
-    .runOnJS(true)
-    .activeOffsetY(30)
-    .failOffsetX([-20, 20])
+    .onUpdate((e) => {
+      const next = start.value - e.translationX / step;
+      // Rubber band past either end.
+      position.value = next < 0 ? next * 0.3 : next > END ? END + (next - END) * 0.3 : next;
+    })
     .onEnd((e) => {
-      if (e.translationY > 60) show();
+      // Where the finger was heading, at most one dish from where it began.
+      const projected = position.value - (e.velocityX * 0.18) / step;
+      const from = Math.round(start.value);
+      const target = Math.max(0, Math.min(END, Math.max(from - 1, Math.min(from + 1, Math.round(projected)))));
+      position.value = withSpring(target, { ...PAGE, velocity: -e.velocityX / step });
     });
+
+  const pull = Gesture.Pan()
+    .enabled(!open && index < END)
+    .activeOffsetY(15)
+    .failOffsetX([-15, 15])
+    .onUpdate((e) => {
+      zoom.value = Math.max(0, Math.min(1, e.translationY / 260));
+    })
+    .onEnd((e) => {
+      const commit = zoom.value > 0.35 || e.velocityY > 700;
+      zoom.value = withSpring(commit ? 1 : 0, ZOOM);
+      if (commit) {
+        runOnJS(setOpen)(true);
+        runOnJS(thump)();
+      }
+    });
+
+  const show = () => {
+    thump();
+    setOpen(true);
+    zoom.value = withSpring(1, ZOOM);
+  };
+  const pick = (i: number) => {
+    thump();
+    setOpen(false);
+    setIndex(i);
+    // The pager is hidden while the grid is up, so it can move unseen.
+    position.value = i;
+    zoom.value = withSpring(0, ZOOM);
+  };
+
+  const pager = useAnimatedStyle(() => ({ opacity: zoom.value > 0.001 ? 0 : 1 }));
+  const grid = useAnimatedStyle(() => ({ opacity: zoom.value > 0.001 ? 1 : 0 }));
+
   return (
-    <GestureDetector gesture={down}>
-      <View style={styles.fill}>
-        <Carousel
-          header={({ index, goTo }) => (
-            <>
-              {!atEnd(index) && (
-                <Pressable accessibilityRole="button" style={[styles.header, styles.pill]} hitSlop={10} onPress={show}>
-                  <Text style={styles.counter}>{counterText(index)}  ▦</Text>
-                </Pressable>
-              )}
-              {open && <Mosaic current={index} onPick={(i) => { goTo(i); setOpen(false); }} />}
-            </>
-          )}
-        />
-      </View>
-    </GestureDetector>
+    <View style={[local.fill, { paddingTop: TOP }]} onLayout={(e) => setSize(e.nativeEvent.layout)}>
+      {width > 0 && (
+        <GestureDetector gesture={Gesture.Race(page, pull)}>
+          <View style={{ width, height: cardHeight }}>
+            <Animated.View style={[StyleSheet.absoluteFill, pager]} pointerEvents={open ? 'none' : 'auto'}>
+              {DISHES.map((d, i) => (
+                <Slide key={d.id} dish={d} index={i} feel={feel} position={position} width={cardWidth} height={cardHeight} />
+              ))}
+              <EndSlide position={position} width={cardWidth} height={cardHeight} onRestart={() => (position.value = withSpring(0, PAGE))} />
+            </Animated.View>
+            <Animated.View style={[StyleSheet.absoluteFill, grid]} pointerEvents={open ? 'auto' : 'none'}>
+              {DISHES.map((d, i) => (
+                <Tile key={d.id} dish={d} index={i} current={index} position={position} zoom={zoom} width={width} height={cardHeight} onPick={pick} />
+              ))}
+            </Animated.View>
+          </View>
+        </GestureDetector>
+      )}
+      {index < END && !open && (
+        <Pressable accessibilityRole="button" style={local.pill} hitSlop={10} onPress={show}>
+          <Text style={local.counter}>{index + 1} of {DISHES.length}  ▦</Text>
+        </Pressable>
+      )}
+    </View>
   );
 }
 
-function Mosaic({ current, onPick }: { current: number; onPick: (i: number) => void }) {
-  const insets = useSafeAreaInsets();
+function Slide({ dish, index, feel, position, width, height }: { dish: ProtoDish; index: number; feel: Feel; position: SharedValue<number>; width: number; height: number }) {
+  const frame = useAnimatedStyle(() => {
+    const d = index - position.value; // >0 still to come, <0 already passed
+    if (feel === 'depth' && d > 0) {
+      // Upcoming dishes wait underneath and rise as the top one leaves.
+      return {
+        zIndex: -index,
+        opacity: interpolate(d, [0, 1, 2], [1, 0.45, 0], Extrapolation.CLAMP),
+        transform: [{ translateX: d * 14 }, { scale: interpolate(d, [0, 1], [1, 0.9], Extrapolation.CLAMP) }],
+      };
+    }
+    return { zIndex: -index, opacity: 1, transform: [{ translateX: d * (width + (feel === 'depth' ? SIDE + 4 : GAP)) }, { scale: 1 }] };
+  });
+  const photo = useAnimatedStyle(() => ({
+    transform: [{ translateX: feel === 'parallax' ? (position.value - index) * width * 0.25 : 0 }],
+  }));
+  const text = useAnimatedStyle(() => {
+    const d = index - position.value;
+    return {
+      opacity: interpolate(Math.abs(d), [0, 1], [1, 0], Extrapolation.CLAMP),
+      transform: [{ translateX: feel === 'parallax' ? d * 40 : 0 }],
+    };
+  });
   return (
-    <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(150)} style={styles.mosaic}>
-      <ScrollView contentContainerStyle={[styles.tiles, { paddingBottom: insets.bottom + 68 }]}>
-        {DISHES.map((d, i) => (
-          <Animated.View key={d.id} entering={ZoomIn.delay(i * 40).duration(200)} style={i === DISHES.length - 1 ? styles.tileWide : styles.tileHalf}>
-            <Pressable accessibilityRole="button" style={[styles.tile, i === current && styles.tileCurrent]} onPress={() => onPick(i)}>
-              <Image source={d.photo} style={styles.tilePhoto} resizeMode="cover" />
-              <View style={styles.tileText}>
-                <Text style={styles.rowTitle} numberOfLines={1}>{d.short}</Text>
-                <Text style={[styles.rowSub, { color: missingColor(d) }]}>
-                  {d.minutes} min · {d.missing.length ? `${d.missing.length} missing` : 'all here'}
-                </Text>
-              </View>
-            </Pressable>
-          </Animated.View>
-        ))}
-      </ScrollView>
+    <Animated.View style={[local.slide, { width, height }, frame]}>
+      <Animated.View style={[StyleSheet.absoluteFill, photo]}>
+        <Image source={dish.photo} style={card.photo} resizeMode="cover" />
+      </Animated.View>
+      <LinearGradient pointerEvents="none" colors={['rgba(0,0,0,0.45)', 'transparent']} style={card.topShade} />
+      <Animated.View style={[StyleSheet.absoluteFill, text]}>
+        <Info dish={dish} bottom={BAR} />
+      </Animated.View>
     </Animated.View>
   );
 }
 
-const styles = StyleSheet.create({
+// Stand-in for the country roulette, restyled in #29.
+function EndSlide({ position, width, height, onRestart }: { position: SharedValue<number>; width: number; height: number; onRestart: () => void }) {
+  const style = useAnimatedStyle(() => ({
+    zIndex: -END,
+    transform: [{ translateX: (END - position.value) * (width + GAP) }],
+  }));
+  return (
+    <Animated.View style={[local.slide, card.end, { width, height }, style]}>
+      <Text style={card.title}>That's all five</Text>
+      <Text style={card.meta}>The roulette would go here.</Text>
+      <Pressable accessibilityRole="button" style={[card.cook, card.endButton]} onPress={onRestart}>
+        <Text style={card.cookText}>Start over</Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+// One dish of the grid. At zoom 0 it sits exactly where its card is in the
+// pager, so the card appears to shrink into place.
+function Tile({ dish, index, current, position, zoom, width, height, onPick }: { dish: ProtoDish; index: number; current: number; position: SharedValue<number>; zoom: SharedValue<number>; width: number; height: number; onPick: (i: number) => void }) {
+  const row = Math.floor(index / 2);
+  const rowHeight = (height - BAR - GAP * 2) / 3;
+  const half = (width - 16 * 2 - GAP) / 2;
+  const to = {
+    left: 16 + (index % 2) * (half + GAP),
+    top: row * (rowHeight + GAP),
+    width: index === DISHES.length - 1 ? width - 16 * 2 : half,
+    height: rowHeight,
+  };
+  const box = useAnimatedStyle(() => {
+    const z = zoom.value;
+    const cardWidth = width - SIDE * 2;
+    const fromLeft = SIDE + (index - position.value) * (cardWidth + GAP);
+    return {
+      left: interpolate(z, [0, 1], [fromLeft, to.left]),
+      top: interpolate(z, [0, 1], [0, to.top]),
+      width: interpolate(z, [0, 1], [cardWidth, to.width]),
+      height: interpolate(z, [0, 1], [height, to.height]),
+      borderRadius: interpolate(z, [0, 1], [24, 18]),
+      zIndex: Math.round(position.value) === index ? 2 : 1,
+    };
+  });
+  const big = useAnimatedStyle(() => ({ opacity: interpolate(zoom.value, [0, 0.35], [1, 0], Extrapolation.CLAMP) }));
+  const small = useAnimatedStyle(() => ({ opacity: interpolate(zoom.value, [0.55, 1], [0, 1], Extrapolation.CLAMP) }));
+  return (
+    <Animated.View style={[local.tile, box]}>
+      <Pressable accessibilityRole="button" style={local.fill} onPress={() => onPick(index)}>
+        <Image source={dish.photo} style={card.photo} resizeMode="cover" />
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, big]}>
+          <Info dish={dish} bottom={BAR} />
+        </Animated.View>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, small]}>
+          <LinearGradient colors={['transparent', 'rgba(0,0,0,0.85)']} style={card.shade} />
+          <View style={local.label}>
+            <Text style={local.name} numberOfLines={1}>{dish.short}</Text>
+            <Text style={[local.sub, dish.missing.length > 0 && local.amber]}>
+              {dish.minutes} min · {dish.missing.length ? `${dish.missing.length} missing` : 'all here'}
+            </Text>
+          </View>
+          {index === current && <View style={local.ring} />}
+        </Animated.View>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+export const Glide = () => <Deck feel="glide" />;
+export const Depth = () => <Deck feel="depth" />;
+export const Parallax = () => <Deck feel="parallax" />;
+
+const local = StyleSheet.create({
   fill: { flex: 1 },
-  header: { position: 'absolute', top: 10, alignSelf: 'center' },
+  slide: { position: 'absolute', left: SIDE, top: 0, overflow: 'hidden', borderRadius: 24, backgroundColor: '#222' },
+  tile: { position: 'absolute', overflow: 'hidden', backgroundColor: '#222' },
+  label: { position: 'absolute', left: 12, right: 12, bottom: 10 },
+  name: { fontFamily: FontFamily.bodySemiBold, fontSize: 15, color: '#fff' },
+  sub: { fontFamily: FontFamily.body, fontSize: 12, color: '#E0E0E0' },
+  amber: { color: '#FFB454' },
+  ring: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderWidth: 2, borderColor: '#fff', borderRadius: 18 },
+  pill: { position: 'absolute', top: 10, alignSelf: 'center', paddingHorizontal: 14, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.14)' },
   counter: { fontFamily: FontFamily.bodyBold, fontSize: 14, lineHeight: 34, color: '#fff' },
-  pill: { paddingHorizontal: 14, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.14)' },
-  backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)' },
-  sheet: { padding: 12, gap: 4, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#1C1C1E' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 8, borderRadius: 14 },
-  rowCurrent: { backgroundColor: 'rgba(255,255,255,0.12)' },
-  thumb: { width: 56, height: 56, borderRadius: 12 },
-  rowTitle: { fontFamily: FontFamily.bodySemiBold, fontSize: 14, color: '#fff' },
-  rowSub: { fontFamily: FontFamily.body, fontSize: 12, color: '#BDBDBD' },
-  segments: { flexDirection: 'row', height: 34 },
-  segment: { width: SEG, height: 34, justifyContent: 'center', paddingHorizontal: 2 },
-  segmentBar: { borderRadius: 4 },
-  scrubLabel: { position: 'absolute', top: 60, alignSelf: 'center', paddingHorizontal: 14, borderRadius: 999, backgroundColor: 'rgba(0,0,0,0.8)' },
-  mosaic: { position: 'absolute', top: 56, left: 0, right: 0, bottom: 0, backgroundColor: '#000' },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10, paddingHorizontal: 16 },
-  tileHalf: { width: '48.5%' },
-  tileWide: { width: '100%' },
-  tile: { height: 190, borderRadius: 18, overflow: 'hidden', backgroundColor: '#222', borderWidth: 2, borderColor: 'transparent' },
-  tileCurrent: { borderColor: '#fff' },
-  tilePhoto: { flex: 1, width: '100%' },
-  tileText: { paddingHorizontal: 10, paddingVertical: 8 },
 });

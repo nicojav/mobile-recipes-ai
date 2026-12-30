@@ -1,7 +1,6 @@
-// PROTOTYPE (wayfinder ticket #26): four ways of moving through a batch on top
-// of the F2c-header card, on the existing /deck route, switchable via
-// ?variant=M0..M3 from the floating bottom bar. Throwaway.
-// The question: how does the user move through and compare the five dishes?
+// PROTOTYPE (wayfinder ticket #26): zoom out (M3) was picked. Comparing three
+// feels for moving between dishes, on the existing /deck route, switchable via
+// ?variant=T1..T3 from the floating bottom bar. Throwaway.
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,13 +8,12 @@ import * as Haptics from 'expo-haptics';
 
 import { FontFamily } from '@/constants/theme';
 import { BackButton } from '@/components/back-button';
-import { SwipeOnly, List, Scrub, ZoomOut } from './variant-m';
+import { Glide, Depth, Parallax } from './variant-m';
 
 const VARIANTS = [
-  { key: 'M0', name: 'Swipe only', View: SwipeOnly },
-  { key: 'M1', name: 'List', View: List },
-  { key: 'M2', name: 'Scrub', View: Scrub },
-  { key: 'M3', name: 'Zoom out', View: ZoomOut },
+  { key: 'T1', name: 'Glide', View: Glide },
+  { key: 'T2', name: 'Stacked depth', View: Depth },
+  { key: 'T3', name: 'Soft parallax', View: Parallax },
 ] as const;
 
 export default function PrototypeDeck() {
