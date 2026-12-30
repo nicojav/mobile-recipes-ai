@@ -1,7 +1,6 @@
-// PROTOTYPE (wayfinder ticket #26) — spring pager plus a zoom out where the
-// card itself shrinks into the grid. T3 (soft parallax) was picked; the other
-// feels stay only so the file still reads against ticket #26.
-import { useEffect, useState, useRef, type ComponentType } from 'react';
+// PROTOTYPE (wayfinder ticket #26) — spring pager with soft parallax (picked),
+// plus a zoom out where the card itself shrinks into the grid.
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -25,8 +24,6 @@ import { DISHES, type ProtoDish } from './data';
 import { Info, styles as card } from './variant-f';
 import { FaceDown, type WaitingProps } from './variant-l';
 
-type Feel = 'glide' | 'depth' | 'parallax' | 'toss' | 'cube' | 'melt';
-
 const SIDE = 24;
 const GAP = 10;
 const TOP = 56;
@@ -41,14 +38,13 @@ const tick = () => Haptics.selectionAsync();
 const thump = () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
 interface DeckProps {
-  feel?: Feel;
   ready: number; // how many dishes have arrived
   slow: boolean;
   Waiting: ComponentType<WaitingProps>;
   deal?: boolean; // #27 L4: the first wait is the grid itself
 }
 
-export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProps) {
+export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
   const insets = useSafeAreaInsets();
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const [index, setIndex] = useState(0);
@@ -56,6 +52,7 @@ export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProp
   const position = useSharedValue(0); // which dish, fractional while dragging
   const zoom = useSharedValue(deal ? 1 : 0); // 0 = card, 1 = grid
   const start = useSharedValue(0);
+  const grab = useSharedValue(0); // finger travel used up before the drag was recognised
 
   const cardWidth = width - SIDE * 2;
   const cardHeight = height - TOP - insets.bottom;
@@ -72,15 +69,17 @@ export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProp
     },
   );
 
-  const page = Gesture.Pan()
+  const atEnd = index >= END;
+  const page = useMemo(() => Gesture.Pan()
     .enabled(!open)
     .activeOffsetX([-10, 10])
     .failOffsetY([-15, 15])
-    .onStart(() => {
+    .onStart((e) => {
       start.value = position.value;
+      grab.value = e.translationX;
     })
     .onUpdate((e) => {
-      const next = start.value - e.translationX / step;
+      const next = start.value - (e.translationX - grab.value) / step;
       // Rubber band past either end.
       position.value = next < 0 ? next * 0.3 : next > END ? END + (next - END) * 0.3 : next;
     })
@@ -90,10 +89,10 @@ export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProp
       const from = Math.round(start.value);
       const target = Math.max(0, Math.min(END, Math.max(from - 1, Math.min(from + 1, Math.round(projected)))));
       position.value = withSpring(target, { ...PAGE, velocity: -e.velocityX / step });
-    });
+    }), [open, step, position, start, grab]);
 
-  const pull = Gesture.Pan()
-    .enabled(!open && index < END)
+  const pull = useMemo(() => Gesture.Pan()
+    .enabled(!open && !atEnd)
     .activeOffsetY(15)
     .failOffsetX([-15, 15])
     .onUpdate((e) => {
@@ -106,7 +105,7 @@ export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProp
         runOnJS(setOpen)(true);
         runOnJS(thump)();
       }
-    });
+    }), [open, atEnd, zoom]);
 
   const show = () => {
     thump();
@@ -114,7 +113,7 @@ export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProp
     zoom.value = withSpring(1, ZOOM);
   };
   const dealt = useRef(false); // a card has already been opened
-  const pick = (i: number) => {
+  const pick = useCallback((i: number) => {
     dealt.current = true;
     thump();
     setOpen(false);
@@ -122,7 +121,7 @@ export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProp
     // The pager is hidden while the grid is up, so it can move unseen.
     position.value = i;
     zoom.value = withSpring(0, ZOOM);
-  };
+  }, [position, zoom]);
 
   // Dealing: once the first dishes have flipped, the first card grows by itself.
   const dealing = !!deal && ready > 0;
@@ -146,13 +145,13 @@ export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProp
           <View style={{ width, height: cardHeight }}>
             <Animated.View style={[StyleSheet.absoluteFill, pager]} pointerEvents={open ? 'none' : 'auto'}>
               {DISHES.map((d, i) => (
-                <Slide key={d.id} dish={d} index={i} feel={feel} position={position} width={cardWidth} height={cardHeight} pending={i >= ready ? <Waiting slow={slow} compact={ready > 0} /> : null} />
+                <Slide key={d.id} dish={d} index={i} position={position} width={cardWidth} height={cardHeight} pending={i >= ready} compact={ready > 0} slow={slow} Waiting={Waiting} />
               ))}
               <EndSlide position={position} width={cardWidth} height={cardHeight} onRestart={() => (position.value = withSpring(0, PAGE))} />
             </Animated.View>
             <Animated.View style={[StyleSheet.absoluteFill, grid]} pointerEvents={open ? 'auto' : 'none'}>
               {DISHES.map((d, i) => (
-                <Tile key={d.id} dish={d} index={i} current={index} position={position} zoom={zoom} width={width} height={cardHeight} onPick={pick} pending={i >= ready} dealDelay={deal ? (i < 2 ? i : i - 2) * 160 : 0} />
+                <Tile key={d.id} dish={d} index={i} isCurrent={i === index} position={position} zoom={zoom} width={width} height={cardHeight} onPick={pick} pending={i >= ready} dealDelay={deal ? (i < 2 ? i : i - 2) * 160 : 0} />
               ))}
             </Animated.View>
           </View>
@@ -167,71 +166,22 @@ export function Deck({ feel = 'parallax', ready, slow, Waiting, deal }: DeckProp
   );
 }
 
-function Slide({ dish, index, feel, position, width, height, pending }: { dish: ProtoDish; index: number; feel: Feel; position: SharedValue<number>; width: number; height: number; pending: React.ReactNode }) {
-  const frame = useAnimatedStyle(() => {
-    const d = index - position.value; // >0 still to come, <0 already passed
-    if (feel === 'depth' && d > 0) {
-      // Upcoming dishes wait underneath and rise as the top one leaves.
-      return {
-        zIndex: -index,
-        opacity: interpolate(d, [0, 1, 2], [1, 0.45, 0], Extrapolation.CLAMP),
-        transform: [{ translateX: d * 14 }, { scale: interpolate(d, [0, 1], [1, 0.9], Extrapolation.CLAMP) }],
-      };
-    }
-    // For the stacked feels: a dish already passed goes fully off screen, so
-    // its invisible card can't swallow taps meant for the one below.
-    const gone = d <= -1;
-    if (feel === 'toss') {
-      // The top card is thrown off on an arc; the next one rises to meet you.
-      const out = Math.max(0, -d);
-      const wait = Math.max(0, d);
-      return {
-        zIndex: -index,
-        opacity: wait > 1 ? 0 : 1,
-        transform: [
-          { translateX: gone ? -width * 3 : -out * width * 1.25 },
-          { translateY: out * out * 90 },
-          { rotate: `${-out * 14}deg` },
-          { scale: 1 - Math.min(wait, 1) * 0.08 },
-        ],
-      };
-    }
-    if (feel === 'melt') {
-      // Nothing travels: one dish dissolves into the next.
-      return {
-        zIndex: -index,
-        opacity: d > 1 || gone ? 0 : d < 0 ? 1 + d : 1,
-        transform: [{ translateX: gone ? -width * 3 : 0 }, { scale: 1 }],
-      };
-    }
-    if (feel === 'cube') {
-      const turn = Math.max(-1, Math.min(1, d));
-      return {
-        zIndex: -index,
-        opacity: Math.abs(d) >= 1.5 ? 0 : 1,
-        // Each face hinges on the edge it shares with its neighbour.
-        transformOrigin: d > 0 ? 'left center' : 'right center',
-        transform: [{ perspective: 1200 }, { translateX: d * (width + SIDE) }, { rotateY: `${turn * 70}deg` }],
-      };
-    }
-    return { zIndex: -index, opacity: 1, transform: [{ translateX: d * (width + (feel === 'depth' ? SIDE + 4 : GAP)) }, { scale: 1 }] };
-  });
-  const photo = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: feel === 'parallax' ? (position.value - index) * width * 0.25 : 0 },
-      { scale: feel === 'melt' ? 1 + Math.min(1, Math.abs(index - position.value)) * 0.15 : 1 },
-    ],
-  }));
+const Slide = memo(function Slide({ dish, index, position, width, height, pending, compact, slow, Waiting }: { dish: ProtoDish; index: number; position: SharedValue<number>; width: number; height: number; pending: boolean; compact: boolean; slow: boolean; Waiting: ComponentType<WaitingProps> }) {
+  // Only transforms and opacity change per frame: nothing here triggers layout.
+  const frame = useAnimatedStyle(() => ({ transform: [{ translateX: (index - position.value) * (width + GAP) }] }));
+  const photo = useAnimatedStyle(() => ({ transform: [{ translateX: (position.value - index) * width * 0.25 }] }));
   const text = useAnimatedStyle(() => {
     const d = index - position.value;
     return {
-      opacity: interpolate(Math.abs(d), [0, feel === 'melt' ? 0.5 : 1], [1, 0], Extrapolation.CLAMP),
-      transform: [{ translateX: feel === 'parallax' ? d * 40 : 0 }],
+      opacity: interpolate(Math.abs(d), [0, 1], [1, 0], Extrapolation.CLAMP),
+      transform: [{ translateX: d * 40 }],
     };
   });
   return (
-    <Animated.View style={[local.slide, { width, height }, frame]}>
-      {pending ?? (
+    <Animated.View style={[local.slide, { width, height, zIndex: -index }, frame]}>
+      {pending ? (
+        <Waiting slow={slow} compact={compact} />
+      ) : (
         <Animated.View entering={FadeIn.duration(450)} style={StyleSheet.absoluteFill}>
           <Animated.View style={[StyleSheet.absoluteFill, photo]}>
             <Image source={dish.photo} style={card.photo} resizeMode="cover" />
@@ -244,7 +194,7 @@ function Slide({ dish, index, feel, position, width, height, pending }: { dish: 
       )}
     </Animated.View>
   );
-}
+});
 
 // Stand-in for the country roulette, restyled in #29.
 function EndSlide({ position, width, height, onRestart }: { position: SharedValue<number>; width: number; height: number; onRestart: () => void }) {
@@ -265,7 +215,7 @@ function EndSlide({ position, width, height, onRestart }: { position: SharedValu
 
 // One dish of the grid. At zoom 0 it sits exactly where its card is in the
 // pager, so the card appears to shrink into place.
-function Tile({ dish, index, current, position, zoom, width, height, onPick, pending, dealDelay }: { pending: boolean; dealDelay: number; dish: ProtoDish; index: number; current: number; position: SharedValue<number>; zoom: SharedValue<number>; width: number; height: number; onPick: (i: number) => void }) {
+const Tile = memo(function Tile({ dish, index, isCurrent, position, zoom, width, height, onPick, pending, dealDelay }: { pending: boolean; dealDelay: number; dish: ProtoDish; index: number; isCurrent: boolean; position: SharedValue<number>; zoom: SharedValue<number>; width: number; height: number; onPick: (i: number) => void }) {
   const row = Math.floor(index / 2);
   const rowHeight = (height - BAR - GAP * 2) / 3;
   const half = (width - 16 * 2 - GAP) / 2;
@@ -277,6 +227,9 @@ function Tile({ dish, index, current, position, zoom, width, height, onPick, pen
   };
   const box = useAnimatedStyle(() => {
     const z = zoom.value;
+    // The grid is invisible at rest. Returning a constant keeps a swipe from
+    // re-laying out all five tiles on every frame.
+    if (z <= 0.001) return { ...to, borderRadius: 18, zIndex: 1 };
     const cardWidth = width - SIDE * 2;
     const fromLeft = SIDE + (index - position.value) * (cardWidth + GAP);
     return {
@@ -305,7 +258,7 @@ function Tile({ dish, index, current, position, zoom, width, height, onPick, pen
               {dish.minutes} min · {dish.missing.length ? `${dish.missing.length} missing` : 'all here'}
             </Text>
           </View>
-          {index === current && !pending && <View style={local.ring} />}
+          {isCurrent && !pending && <View style={local.ring} />}
         </Animated.View>
       </Pressable>
       {pending && (
@@ -315,7 +268,7 @@ function Tile({ dish, index, current, position, zoom, width, height, onPick, pen
       )}
     </Animated.View>
   );
-}
+});
 
 const local = StyleSheet.create({
   fill: { flex: 1 },
