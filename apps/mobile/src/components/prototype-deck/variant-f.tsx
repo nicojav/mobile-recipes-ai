@@ -1,5 +1,6 @@
 // PROTOTYPE F2c-header — what sits on the photo of the card picked in #25.
 // The movement lives in variant-m.
+import { createContext, useContext } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -7,7 +8,11 @@ import * as Haptics from 'expo-haptics';
 import { FontFamily } from '@/constants/theme';
 import type { ProtoDish } from './data';
 
+// How the card opens its recipe (#28).
+export const Cook = createContext<(dish: ProtoDish) => void>(() => {});
+
 export function Info({ dish, bottom }: { dish: ProtoDish; bottom: number }) {
+  const cook = useContext(Cook);
   return (
     <>
       <LinearGradient pointerEvents="none" colors={['transparent', 'rgba(0,0,0,0.9)']} style={styles.shade} />
@@ -22,7 +27,10 @@ export function Info({ dish, bottom }: { dish: ProtoDish; bottom: number }) {
             <View key={n} style={styles.chip}><Text style={styles.chipText}>✓ {n}</Text></View>
           ))}
         </View>
-        <Pressable accessibilityRole="button" style={styles.cook} onPress={() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)}>
+        <Pressable accessibilityRole="button" style={styles.cook} onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            cook(dish);
+          }}>
           <Text style={styles.cookText}>Cook this</Text>
         </Pressable>
       </View>

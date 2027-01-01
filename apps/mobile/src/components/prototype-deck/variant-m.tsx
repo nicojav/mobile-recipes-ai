@@ -16,6 +16,7 @@ import Animated, {
   withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
+import type { GestureType } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
@@ -25,10 +26,10 @@ import { DISHES, type ProtoDish } from './data';
 import { Info, styles as card } from './variant-f';
 import { FaceDown, type WaitingProps } from './variant-l';
 
-const SIDE = 24;
+export const SIDE = 24;
 const GAP = 10;
-const TOP = 56;
-const BAR = 68; // the pink prototype switcher
+export const TOP = 56;
+export const BAR = 68; // the pink prototype switcher
 const END = DISHES.length; // position of the end slide
 
 // The grid's layout, switched from the pink bar: 'mixed' is two, two and one
@@ -47,9 +48,11 @@ interface DeckProps {
   slow: boolean;
   Waiting: ComponentType<WaitingProps>;
   deal?: boolean; // #27 L4: the first wait is the grid itself
+  rise?: GestureType; // #28 D2: swipe up on the card
+  onIndex?: (i: number) => void;
 }
 
-export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
+export function Deck({ ready, slow, Waiting, deal, rise, onIndex }: DeckProps) {
   const insets = useSafeAreaInsets();
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   const [index, setIndex] = useState(0);
@@ -66,6 +69,7 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
 
   const settle = (i: number) => {
     setIndex(i);
+    onIndex?.(i);
     tick();
   };
   useAnimatedReaction(
@@ -129,11 +133,12 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
     thump();
     setOpen(false);
     setIndex(i);
+    onIndex?.(i);
     // The pager is hidden while the grid is up, so it can move unseen.
     position.value = i;
     hero.value = i;
     zoom.value = withSpring(0, { ...ZOOM, overshootClamping: true });
-  }, [position, zoom, hero]);
+  }, [position, zoom, hero, onIndex]);
 
   // Dealing: once the first dishes have flipped, the first card grows by itself.
   const dealing = !!deal && ready > 0;
@@ -153,7 +158,7 @@ export function Deck({ ready, slow, Waiting, deal }: DeckProps) {
   return (
     <View style={[local.fill, { paddingTop: TOP }]} onLayout={(e) => setSize(e.nativeEvent.layout)}>
       {width > 0 && (
-        <GestureDetector gesture={Gesture.Race(page, pull)}>
+        <GestureDetector gesture={rise && !open && !atEnd ? Gesture.Race(page, pull, rise) : Gesture.Race(page, pull)}>
           <View style={{ width, height: cardHeight }}>
             <Animated.View style={[StyleSheet.absoluteFill, pager]} pointerEvents={open ? 'none' : 'auto'}>
               {DISHES.map((d, i) => (
